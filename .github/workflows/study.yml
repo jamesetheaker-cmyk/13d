@@ -64,5 +64,5 @@ jobs:
         run: |
           git config user.name "13d-study-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add data/filings_13d.csv data/features.csv data/shares.json results 2>/dev/null || true
+          git add data/filings_13d.csv data/features.csv data/float.json results 2>/dev/null || true
           git diff --cached --quiet || (git commit -m "13D study results" && git pull --rebase -X theirs -q && git push)
