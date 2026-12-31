@@ -1,22 +1,4 @@
 {
- "good": [
-  "Filer: other fund",
-  "Purpose: board seats or proxy fight"
- ],
- "bad": [
-  "Filer: individual",
-  "Purpose: bid for control"
- ],
- "clean_good": [
-  "Filer: other fund",
-  "Purpose: board seats or proxy fight"
- ],
- "clean_bad": [
-  "Filer: listed activist",
-  "Filer: individual",
-  "Filer: poor record",
-  "Purpose: bid for control"
- ],
  "train_end": 2020,
  "thresholds": {
   "run_up_low": -0.03693002612584907,
@@ -24,60 +6,150 @@
   "prior_low": -0.31747028335385774,
   "prior_high": -0.002432505503010561
  },
- "held_out_of_sample": [
-  "Filer: other fund",
-  "Purpose: board seats or proxy fight",
-  "Filer: individual",
-  "Purpose: bid for control"
- ],
- "base_rates": {
-  "-2": {
-   "n": 26,
-   "one_year_vs_iwm": -0.2956,
-   "hit": 0.231,
-   "twenty_days": 0.0618
+ "horizons": {
+  "trade": {
+   "label": "20 days",
+   "clean_good": [
+    "Filer: listed activist",
+    "Run-up before filing: high third",
+    "Prior year: worst third vs IWM",
+    "Price 30%+ below 52-week high"
+   ],
+   "clean_bad": [
+    "Filer: company",
+    "Run-up before filing: low third",
+    "Prior year: best third vs IWM",
+    "Price within 10% of 52-week high"
+   ],
+   "good": [
+    "Filer: listed activist",
+    "Purpose: board seats or proxy fight",
+    "Run-up before filing: high third",
+    "Prior year: worst third vs IWM",
+    "Price 30%+ below 52-week high"
+   ],
+   "bad": [
+    "Filer: company",
+    "Stake 20% or more",
+    "Run-up before filing: low third",
+    "Prior year: best third vs IWM",
+    "Price within 10% of 52-week high"
+   ],
+   "held_good": [
+    "Filer: listed activist",
+    "Run-up before filing: high third",
+    "Prior year: worst third vs IWM",
+    "Price 30%+ below 52-week high"
+   ],
+   "held_bad": [
+    "Filer: company",
+    "Run-up before filing: low third",
+    "Prior year: best third vs IWM",
+    "Price within 10% of 52-week high"
+   ],
+   "base_rates": {
+    "-3": {
+     "n": 200,
+     "mean": -0.034,
+     "hit": 0.4
+    },
+    "-2": {
+     "n": 439,
+     "mean": -0.0566,
+     "hit": 0.38
+    },
+    "-1": {
+     "n": 543,
+     "mean": -0.0157,
+     "hit": 0.449
+    },
+    "0": {
+     "n": 567,
+     "mean": 0.003,
+     "hit": 0.515
+    },
+    "1": {
+     "n": 1237,
+     "mean": 0.05,
+     "hit": 0.606
+    },
+    "2": {
+     "n": 748,
+     "mean": 0.0669,
+     "hit": 0.622
+    },
+    "3": {
+     "n": 367,
+     "mean": 0.0959,
+     "hit": 0.687
+    },
+    "4": {
+     "n": 69,
+     "mean": 0.0809,
+     "hit": 0.71
+    },
+    "5": {
+     "n": 3,
+     "mean": 0.0579,
+     "hit": 0.667
+    }
+   }
   },
-  "-1": {
-   "n": 945,
-   "one_year_vs_iwm": -0.1594,
-   "hit": 0.315,
-   "twenty_days": -0.0042
-  },
-  "0": {
-   "n": 783,
-   "one_year_vs_iwm": -0.1376,
-   "hit": 0.328,
-   "twenty_days": 0.0028
-  },
-  "1": {
-   "n": 1292,
-   "one_year_vs_iwm": -0.0492,
-   "hit": 0.385,
-   "twenty_days": 0.0144
-  },
-  "2": {
-   "n": 176,
-   "one_year_vs_iwm": -0.1173,
-   "hit": 0.352,
-   "twenty_days": 0.0253
-  },
-  "3": {
-   "n": 0,
-   "one_year_vs_iwm": null,
-   "hit": null,
-   "twenty_days": null
-  },
-  "4": {
-   "n": 0,
-   "one_year_vs_iwm": null,
-   "hit": null,
-   "twenty_days": null
-  },
-  "5": {
-   "n": 0,
-   "one_year_vs_iwm": null,
-   "hit": null,
-   "twenty_days": null
+  "hold": {
+   "label": "one year vs IWM",
+   "clean_good": [
+    "Filer: other fund",
+    "Purpose: board seats or proxy fight"
+   ],
+   "clean_bad": [
+    "Filer: listed activist",
+    "Filer: individual",
+    "Filer: poor record",
+    "Purpose: bid for control"
+   ],
+   "good": [
+    "Filer: other fund",
+    "Purpose: board seats or proxy fight"
+   ],
+   "bad": [
+    "Filer: individual",
+    "Purpose: bid for control"
+   ],
+   "held_good": [
+    "Filer: other fund",
+    "Purpose: board seats or proxy fight"
+   ],
+   "held_bad": [
+    "Filer: individual",
+    "Purpose: bid for control"
+   ],
+   "base_rates": {
+    "-2": {
+     "n": 26,
+     "mean": -0.2956,
+     "hit": 0.231
+    },
+    "-1": {
+     "n": 945,
+     "mean": -0.1594,
+     "hit": 0.315
+    },
+    "0": {
+     "n": 783,
+     "mean": -0.1376,
+     "hit": 0.328
+    },
+    "1": {
+     "n": 1292,
+     "mean": -0.0492,
+     "hit": 0.385
+    },
+    "2": {
+     "n": 176,
+     "mean": -0.1173,
+     "hit": 0.352
+    }
+   }
   }
  },
  "filer_records": {

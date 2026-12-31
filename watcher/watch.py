@@ -111,7 +111,7 @@ def market(f):
 
 def rate(f):
     """Score the filing against the study's criteria."""
-    if not CRIT or "thresholds" not in CRIT:
+    if not CRIT or "horizons" not in CRIT:
         f["score"], f["pro"], f["con"] = None, [], []
         return
     lead = (f["filers"][0] if f["filers"] else "").upper().strip()
@@ -119,7 +119,11 @@ def rate(f):
              "intent": f.get("intent"), "has_letter": f.get("has_letter"), "pct_class": f.get("pct"), "persons": f.get("persons"),
              "funds": f.get("funds"), "mcap": f.get("mcap"), "run_up": f.get("run_up"), "prior_year": f.get("prior_year"),
              "below_52w_high": f.get("below_52w_high")}
-    f["score"], f["pro"], f["con"] = scoring.score(facts, CRIT)
+    th = CRIT["thresholds"]
+    # The 20-day setup decides what is sent; the one-year score is shown for context.
+    f["score"], f["pro"], f["con"] = scoring.score(facts, {**CRIT["horizons"]["trade"], "thresholds": th})
+    if "hold" in CRIT["horizons"]:
+        f["hold_score"], f["hold_pro"], f["hold_con"] = scoring.score(facts, {**CRIT["horizons"]["hold"], "thresholds": th})
 
 
 def tickers():
@@ -146,7 +150,7 @@ def worth_sending(f):
         return True
     if f.get("score") is None:  # no criteria yet: fall back to activists only, or everything
         return bool(f["activist"]) or not CFG.get("only_flagged")
-    return f["score"] >= CFG.get("min_score", 2)
+    return f["score"] >= CFG.get("min_score", 3)
 
 
 def when(iso):
@@ -169,7 +173,7 @@ def money(x):
 def message(f):
     kind = "13D/A amendment" if f["amendment"] else "NEW 13D"
     who = ", ".join(f["filers"][:2]) or "Unknown filer"
-    head = f"<b>{kind}</b>" + (f" · SCORE {f['score']:+d}" if f.get("score") is not None else "") + (" · ON YOUR WATCHLIST" if f["watched"] else "")
+    head = f"<b>{kind}</b>" + (f" · 20-DAY SETUP {f['score']:+d}" if f.get("score") is not None else "") + (" · ON YOUR WATCHLIST" if f["watched"] else "")
     lines = [head, f"<b>{html.escape(f['subject'])}</b>" + (f" ({f['ticker']})" if f["ticker"] else "")]
     # The story in one line: who, how much, what they want, and where the stock is.
     story = html.escape(who) + (f" ({html.escape(f['activist'])})" if f["activist"] and f["activist"].lower() not in who.lower() else "")
@@ -192,10 +196,15 @@ def message(f):
     sc = f.get("score")
     if sc is not None:
         key = str(min(sc, 5)) if sc > 0 else str(max(sc, -2))
-        br = (CRIT or {}).get("base_rates", {}).get(key)
-        if br and br.get("n") and br.get("one_year_vs_iwm") is not None:
+        br = CRIT["horizons"]["trade"].get("base_rates", {}).get(key)
+        if br and br.get("n") and br.get("mean") is not None:
             lines.append(f"<b>History:</b> {br['n']} past filings scoring {'≥' + key if sc > 0 else key}: "
-                         f"{br['one_year_vs_iwm']:+.0%} vs Russell 2000 over a year; {br['hit']:.0%} beat it.")
+                         f"{br['mean']:+.1%} vs the market over the next 20 days; {br['hit']:.0%} rose.")
+    if f.get("hold_score") is not None:
+        hk = str(min(f["hold_score"], 5)) if f["hold_score"] > 0 else str(max(f["hold_score"], -3))
+        hb = CRIT["horizons"]["hold"].get("base_rates", {}).get(hk)
+        if hb and hb.get("mean") is not None:
+            lines.append(f"<b>One-year score {f['hold_score']:+d}:</b> past filings like it {hb['mean']:+.0%} vs Russell 2000, {hb['hit']:.0%} beat it.")
     if f.get("purpose"):
         lines.append("<i>Item 4:</i> " + html.escape(f["purpose"][:240]) + ("…" if len(f["purpose"]) > 240 else ""))
     lines.append(f"Filed {when(f['filed'])} · {f['link']}")

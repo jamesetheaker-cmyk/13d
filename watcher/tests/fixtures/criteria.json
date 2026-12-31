@@ -1,5 +1,8 @@
-{"good": ["Filer: listed activist", "Purpose: engage on value"], "bad": ["Filer: individual"], "train_end": 2020,
+{"train_end": 2020,
  "thresholds": {"run_up_low": -0.04, "run_up_high": 0.07, "prior_low": -0.16, "prior_high": 0.18},
- "base_rates": {"0": {"n": 1500, "one_year_vs_iwm": -0.05, "hit": 0.41, "twenty_days": 0.01},
-                "2": {"n": 160, "one_year_vs_iwm": 0.09, "hit": 0.55, "twenty_days": 0.02}},
+ "horizons": {
+  "trade": {"label": "20 days", "good": ["Filer: listed activist", "Purpose: engage on value", "Stake 7–10%"], "bad": ["Filer: individual"],
+            "base_rates": {"0": {"n": 900, "mean": -0.01, "hit": 0.45}, "3": {"n": 211, "mean": 0.088, "hit": 0.65}}},
+  "hold": {"label": "one year vs IWM", "good": ["Filer: other fund"], "bad": ["Filer: individual"],
+           "base_rates": {"0": {"n": 800, "mean": -0.1, "hit": 0.3}, "-1": {"n": 900, "mean": -0.2, "hit": 0.26}}}},
  "filer_records": {}}

@@ -87,6 +87,31 @@ def buckets(ev, th):
     return {name: pd.Series([bool(t(f, th)) for f in F], index=ev.index) for name, t in TESTS.items()}
 
 
+HORIZONS = {
+    # outcome column, label, lift needed to choose on the earlier years, lift needed in both halves for live use
+    "trade": ("car_inv20", "20 days", 0.015, 0.01),
+    "hold": ("car_inv250", "one year vs IWM", 0.03, 0.03),
+}
+
+
+def select(T, o, clean_thr, live_thr):
+    tr_n, te_n, tr_l, te_l = T[f"{o}_tr_n"], T[f"{o}_te_n"], T[f"{o}_tr_lift"], T[f"{o}_te_lift"]
+    ok = (tr_n >= MIN_N) & (te_n >= MIN_N)
+    return {"clean_good": T[(tr_n >= MIN_N) & (tr_l >= clean_thr)]["criterion"].tolist(),
+            "clean_bad": T[(tr_n >= MIN_N) & (tr_l <= -clean_thr)]["criterion"].tolist(),
+            "good": T[ok & (tr_l >= live_thr) & (te_l >= live_thr)]["criterion"].tolist(),
+            "bad": T[ok & (tr_l <= -live_thr) & (te_l <= -live_thr)]["criterion"].tolist()}
+
+
+def points(B, good, bad, index):
+    s = pd.Series(0, index=index)
+    for c in good:
+        s += B[c].astype(int)
+    for c in bad:
+        s -= B[c].astype(int)
+    return s
+
+
 def main():
     ev = load()
     train, test = ev["year"] <= TRAIN_END, ev["year"] > TRAIN_END
@@ -94,132 +119,119 @@ def main():
     th = {"run_up_low": float(ev.loc[train, "car_run_up"].quantile(1 / 3)), "run_up_high": float(ev.loc[train, "car_run_up"].quantile(2 / 3)),
           "prior_low": float(ev.loc[train, "prior_year_vs_iwm"].quantile(1 / 3)), "prior_high": float(ev.loc[train, "prior_year_vs_iwm"].quantile(2 / 3))}
     B = buckets(ev, th)
-    base = {(o, s): wmean(ev.loc[m, o]) for o in ["car_inv20", "car_inv250"] for s, m in [("tr", train), ("te", test)]}
+    base = {(o, s_): wmean(ev.loc[m, o]) for o in ["car_inv20", "car_inv250"] for s_, m in [("tr", train), ("te", test)]}
 
     rows = []
     for name, m in B.items():
         r = {"criterion": name}
         for o in ["car_inv20", "car_inv250"]:
-            for s, per in [("tr", train), ("te", test)]:
+            for s_, per in [("tr", train), ("te", test)]:
                 st = summary(ev.loc[m & per, o])
-                r[f"{o}_{s}_n"], r[f"{o}_{s}"], r[f"{o}_{s}_hit"] = st["n"], st["mean"], st["hit"]
-                r[f"{o}_{s}_lift"] = st["mean"] - base[(o, s)]
+                r[f"{o}_{s_}_n"], r[f"{o}_{s_}"], r[f"{o}_{s_}_hit"] = st["n"], st["mean"], st["hit"]
+                r[f"{o}_{s_}_lift"] = st["mean"] - base[(o, s_)]
         rows.append(r)
     T = pd.DataFrame(rows)
 
-    # Choose on the earlier years only: a one-year lift of 3+ points on 40+ events (or a drag of 3+ points).
-    ok_n = (T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_te_n"] >= MIN_N)
-    # 1. Clean test: chosen on the earlier years alone (lift of 3+ points), judged on the later years.
-    clean_good = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] >= 0.03)]["criterion"].tolist()
-    clean_bad = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] <= -0.03)]["criterion"].tolist()
-    # 2. For live use: criteria that pointed the same way, by 3+ points, in both halves. These have no
-    #    untouched test left, so the watcher logs every score to test them going forward.
-    good = T[ok_n & (T["car_inv250_tr_lift"] >= 0.03) & (T["car_inv250_te_lift"] >= 0.03)]["criterion"].tolist()
-    bad = T[ok_n & (T["car_inv250_tr_lift"] <= -0.03) & (T["car_inv250_te_lift"] <= -0.03)]["criterion"].tolist()
-    crit = {"good": good, "bad": bad, "clean_good": clean_good, "clean_bad": clean_bad, "train_end": TRAIN_END, "thresholds": th}
-    pts = lambda g, b: (sum(B[c].astype(int) for c in g) if g else 0) - (sum(B[c].astype(int) for c in b) if b else 0)
-    ev["score"] = pd.Series(pts(clean_good, clean_bad), index=ev.index) if (clean_good or clean_bad) else 0
-    ev["live_score"] = pd.Series(pts(good, bad), index=ev.index) if (good or bad) else 0
-    ev["score_band"] = pd.cut(ev["score"], [-99, -1, 0, 1, 2, 99], labels=["−1 or less", "0", "1", "2", "3+"])
+    crit = {"train_end": TRAIN_END, "thresholds": th, "horizons": {}}
+    L = [f"# What makes a 13D worth watching",
+         "",
+         f"{len(ev):,} first-time 13D targets, 2015–2025. Earlier years: {ev[train]['year'].min()}–{TRAIN_END} ({train.sum():,} events). "
+         f"Later years: {TRAIN_END + 1}–{ev['year'].max()} ({test.sum():,} events).",
+         f"Features read from the filings for {ev['intent'].notna().sum():,} events; public float known for {ev['mcap'].notna().sum():,}.",
+         "",
+         "Returns are for buying at the close of the first day the market could react. 20 days: abnormal return vs the S&P 500 (market model). "
+         "One year: buy-and-hold minus the Russell 2000 (IWM). Means are trimmed (top and bottom 1% capped). Hit: share above zero. "
+         "Lift: the group's mean minus the mean of all events in the same years.",
+         "",
+         f"All events: 20 days {pct(base[('car_inv20','tr')])} (earlier) / {pct(base[('car_inv20','te')])} (later); "
+         f"one year {pct(base[('car_inv250','tr')])} / {pct(base[('car_inv250','te')])}.",
+         "",
+         "## Every criterion: lift in the earlier and later years",
+         "",
+         "| Criterion | N earlier | 20d lift earlier | 20d lift later | 1y lift earlier | 1y lift later | 1y hit later |",
+         "|---|---:|---:|---:|---:|---:|---:|"]
+    for _, r in T.sort_values("car_inv20_tr_lift", ascending=False).iterrows():
+        L.append(f"| {r['criterion']} | {int(r['car_inv20_tr_n'])} | {pct(r['car_inv20_tr_lift'])} | {pct(r['car_inv20_te_lift'])} | "
+                 f"{pct(r['car_inv250_tr_lift'])} | {pct(r['car_inv250_te_lift'])} | {pct(r['car_inv250_te_hit']).replace('+', '')} |")
 
-    # Did the score, built on the earlier years, sort the later years?
-    S = []
-    for band, d in ev[test].groupby("score_band", observed=True):
-        a, b = summary(d["car_inv20"]), summary(d["car_inv250"])
-        S.append((band, a["n"], a["mean"], a["hit"], b["n"], b["mean"], b["hit"]))
-    top = ev[test & (ev["score"] >= 2)]["car_inv250"].dropna()
-    rest = ev[test & (ev["score"] < 2)]["car_inv250"].dropna()
-    boot = [rng.choice(top, len(top)).mean() - rng.choice(rest, len(rest)).mean() for _ in range(3000)] if len(top) > 5 and len(rest) > 5 else [np.nan]
+    charts = {}
+    for h, (o, label, clean_thr, live_thr) in HORIZONS.items():
+        sel = select(T, o, clean_thr, live_thr)
+        ev[f"clean_{h}"] = points(B, sel["clean_good"], sel["clean_bad"], ev.index)
+        ev[f"score_{h}"] = points(B, sel["good"], sel["bad"], ev.index)
+        # Clean test: score built on the earlier years, measured on the later years.
+        d = ev[test]
+        hi, lo = d.loc[d[f"clean_{h}"] >= 2, o].dropna(), d.loc[d[f"clean_{h}"] <= 0, o].dropna()
+        boot = [wmean(rng.choice(hi, len(hi))) - wmean(rng.choice(lo, len(lo))) for _ in range(2000)] if len(hi) > 10 and len(lo) > 10 else [np.nan]
+        held_good = [c for c in sel["clean_good"] if T.set_index("criterion").loc[c, f"{o}_te_lift"] > 0]
+        held_bad = [c for c in sel["clean_bad"] if T.set_index("criterion").loc[c, f"{o}_te_lift"] < 0]
+        L += ["", f"## {label.capitalize()}: clean test", "",
+              f"Chosen on {ev[train]['year'].min()}–{TRAIN_END} alone (lift of {clean_thr * 100:g}+ points on {MIN_N}+ events).", "",
+              "For: " + ("; ".join(f"{c}{' ✓' if c in held_good else ' ✗'}" for c in sel["clean_good"]) or "none"), "",
+              "Against: " + ("; ".join(f"{c}{' ✓' if c in held_bad else ' ✗'}" for c in sel["clean_bad"]) or "none"), "",
+              "✓ held in the later years. ✗ did not.", "",
+              f"| Score, later years | N | {label} | Hit |", "|---|---:|---:|---:|"]
+        band = pd.cut(d[f"clean_{h}"], [-99, -2, -1, 0, 1, 2, 99], labels=["−2 or less", "−1", "0", "1", "2", "3+"])
+        rows_ = []
+        for b_, g in d.groupby(band, observed=True):
+            st = summary(g[o]); rows_.append((str(b_), st["n"], st["mean"]))
+            L.append(f"| {b_} | {st['n']} | {pct(st['mean'])} | {pct(st['hit']).replace('+', '')} |")
+        charts[h] = (label, rows_)
+        L += ["", f"Score 2+ minus score 0 or less: {pct(np.nanmean(boot))} (95% interval {pct(np.nanpercentile(boot, 2.5))} to {pct(np.nanpercentile(boot, 97.5))})."]
+        L += ["", f"## {label.capitalize()}: criteria for live use", "",
+              f"Lift of {live_thr * 100:g}+ points the same way in both the earlier and the later years.", "",
+              "For: " + ("; ".join(sel["good"]) or "none"), "", "Against: " + ("; ".join(sel["bad"]) or "none"), "",
+              "Checked on all years, so this table is in-sample (an upper bound). The watcher logs every live score to test it from here.", "",
+              f"| Live score | N earlier | {label} earlier | N later | {label} later | Hit later |", "|---|---:|---:|---:|---:|---:|"]
+        band = pd.cut(ev[f"score_{h}"], [-99, -2, -1, 0, 1, 2, 99], labels=["−2 or less", "−1", "0", "1", "2", "3+"])
+        rates = {}
+        for b_, g in ev.groupby(band, observed=True):
+            a_, c_ = summary(g.loc[g["year"] <= TRAIN_END, o]), summary(g.loc[g["year"] > TRAIN_END, o])
+            L.append(f"| {b_} | {a_['n']} | {pct(a_['mean'])} | {c_['n']} | {pct(c_['mean'])} | {pct(c_['hit']).replace('+', '')} |")
+        for k in range(-3, 6):
+            g = ev[ev[f"score_{h}"] >= k] if k > 0 else ev[ev[f"score_{h}"] == k]
+            st = summary(g[o])
+            if st["n"]:
+                rates[str(k)] = {"n": int(st["n"]), "mean": None if not np.isfinite(st["mean"]) else round(float(st["mean"]), 4),
+                                 "hit": None if not np.isfinite(st["hit"]) else round(float(st["hit"]), 3)}
+        crit["horizons"][h] = {"label": label, **sel, "held_good": held_good, "held_bad": held_bad, "base_rates": rates}
 
-    held = T[T["criterion"].isin(clean_good) & (T["car_inv250_te_lift"] > 0)]["criterion"].tolist() + \
-           T[T["criterion"].isin(clean_bad) & (T["car_inv250_te_lift"] < 0)]["criterion"].tolist()
-    crit["held_out_of_sample"] = held
-    # What history says about each score, for the watcher's alerts (all years, so the base rates use everything).
-    crit["base_rates"] = {}
-    for k in range(-2, 6):
-        d = ev[ev["live_score"] >= k] if k > 0 else ev[ev["live_score"] == k]
-        st = summary(d["car_inv250"])
-        crit["base_rates"][str(k)] = {"n": int(st["n"]), "one_year_vs_iwm": None if not np.isfinite(st["mean"]) else round(float(st["mean"]), 4),
-                                      "hit": None if not np.isfinite(st["hit"]) else round(float(st["hit"]), 3),
-                                      "twenty_days": None if not np.isfinite(wmean(d["car_inv20"])) else round(float(wmean(d["car_inv20"])), 4)}
-    # Each filer's record, for the live watcher: mean one-year result of their targets.
     rec = ev.dropna(subset=["car_inv250"]).groupby("lead_filer")["car_inv250"].agg(["mean", "count"])
     crit["filer_records"] = {k: round(float(v["mean"]), 4) for k, v in rec[rec["count"] >= 2].iterrows()}
     (RES / "criteria.json").write_text(json.dumps(crit, indent=1, ensure_ascii=False))
     ev.to_csv(RES / "events_scored.csv", index=False)
 
-    L = [f"# What makes a 13D worth watching",
-         "",
-         f"{len(ev):,} first-time 13D targets, 2015–2025. Criteria chosen on {ev[train]['year'].min()}–{TRAIN_END} "
-         f"({train.sum():,} events), tested on {TRAIN_END + 1}–{ev['year'].max()} ({test.sum():,} events).",
-         f"Features read from the filings for {ev['intent'].notna().sum():,} events; market value known for {ev['mcap'].notna().sum():,}.",
-         "",
-         "Returns are for buying at the close of the first day the market could react. 20 days: abnormal return vs the S&P 500 (market model). "
-         "One year: buy-and-hold minus the Russell 2000 (IWM). Means are trimmed (top and bottom 1% capped). Hit rate: share above zero.",
-         "",
-         f"All events: 20 days {pct(base[('car_inv20','tr')])} (earlier) / {pct(base[('car_inv20','te')])} (later); "
-         f"one year {pct(base[('car_inv250','tr')])} / {pct(base[('car_inv250','te')])}.",
-         "",
-         "## Every criterion, earlier vs later years",
-         "",
-         "| Criterion | N earlier | 1y earlier (vs all) | N later | 1y later (vs all) | 1y hit later | 20d earlier | 20d later |",
-         "|---|---:|---:|---:|---:|---:|---:|---:|"]
-    for _, r in T.sort_values("car_inv250_tr_lift", ascending=False).iterrows():
-        mark = " ✓" if r["criterion"] in held else (" ✗" if r["criterion"] in clean_good + clean_bad else "")
-        L.append(f"| {r['criterion']}{mark} | {int(r['car_inv250_tr_n'])} | {pct(r['car_inv250_tr'])} ({pct(r['car_inv250_tr_lift'])}) | {int(r['car_inv250_te_n'])} | "
-                 f"{pct(r['car_inv250_te'])} ({pct(r['car_inv250_te_lift'])}) | {pct(r['car_inv250_te_hit']).replace('+', '')} | {pct(r['car_inv20_tr'])} | {pct(r['car_inv20_te'])} |")
-    L += ["", "✓ chosen on the earlier years and held in the later years. ✗ chosen but did not hold.", "",
-          "## 1. Clean test: chosen on the earlier years only", "",
-          "Adds a point: " + ("; ".join(clean_good) or "none"), "",
-          "Takes a point away: " + ("; ".join(clean_bad) or "none"), "",
-          "## The score on the later years (out of sample)", "",
-          "| Score | N (20d) | 20 days | Hit | N (1y) | One year vs IWM | Hit |", "|---|---:|---:|---:|---:|---:|---:|"]
-    for band, n1, m1, h1, n2, m2, h2 in S:
-        L.append(f"| {band} | {n1} | {pct(m1)} | {pct(h1).replace('+', '')} | {n2} | {pct(m2)} | {pct(h2).replace('+', '')} |")
-    L += ["", f"Score 2+ minus the rest, one year: {pct(np.nanmean(boot))} (95% interval {pct(np.nanpercentile(boot, 2.5))} to {pct(np.nanpercentile(boot, 97.5))})."]
-    L += ["", "## 2. For live use: criteria that held in both halves", "",
-          "Adds a point: " + ("; ".join(good) or "none"), "", "Takes a point away: " + ("; ".join(bad) or "none"), "",
-          "These were checked on all years, so the table below is in-sample: an upper bound. The watcher logs every live score to test it going forward.", "",
-          "| Live score | N earlier | 1y earlier | N later | 1y later | Hit later | 20d later |", "|---|---:|---:|---:|---:|---:|---:|"]
-    ev["live_band"] = pd.cut(ev["live_score"], [-99, -2, -1, 0, 1, 99], labels=["−2 or less", "−1", "0", "1", "2+"])
-    for band, d in ev.groupby("live_band", observed=True):
-        a, b = summary(d.loc[d["year"] <= TRAIN_END, "car_inv250"]), summary(d.loc[d["year"] > TRAIN_END, "car_inv250"])
-        c = summary(d.loc[d["year"] > TRAIN_END, "car_inv20"])
-        L.append(f"| {band} | {a['n']} | {pct(a['mean'])} | {b['n']} | {pct(b['mean'])} | {pct(b['hit']).replace('+', '')} | {pct(c['mean'])} |")
-
-    # 2021: why was it the one bad year?
-    y21 = ev[ev["year"] == 2021]
-    oth = ev[ev["year"] != 2021]
+    y21, oth = ev[ev["year"] == 2021], ev[ev["year"] != 2021]
     L += ["", "## Why 2021 was different (days −20 to +20)", "", "| Group | 2021 share | Other years share | 2021 return | Other years return |", "|---|---:|---:|---:|---:|"]
     for name in ["Filer: individual", "Filer: other fund", "Filer: listed activist", "Size: under $100m", "Purpose: passive / investment only",
-                 "Run-up before filing: high third", "Price within 10% of 52-week high"]:
+                 "Run-up before filing: high third", "Prior year: best third vs IWM"]:
         m21, mo = B[name][y21.index], B[name][oth.index]
         L.append(f"| {name} | {m21.mean():.0%} | {mo.mean():.0%} | {pct(wmean(y21.loc[m21, 'car_full']))} | {pct(wmean(oth.loc[mo, 'car_full']))} |")
     (RES / "what_works.md").write_text("\n".join(L))
-    chart(S)
-    print("\n".join(L[:12]))
+    chart(charts)
+    print("\n".join(L[:10]))
 
 
-def chart(S):
+def chart(charts):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    if not S:
-        return
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
-    labels = [str(s[0]) for s in S]
-    vals = [s[5] * 100 if np.isfinite(s[5]) else 0 for s in S]
-    ax.bar(labels, vals, color=["#c1121f" if v < 0 else "#14213d" for v in vals])
-    for i, s in enumerate(S):
-        ax.text(i, vals[i] + (0.6 if vals[i] >= 0 else -1.6), f"n={s[4]}", ha="center", fontsize=8, color="#555")
-    ax.axhline(0, color="#8d99ae", lw=0.8)
-    ax.set_xlabel("Score at filing (criteria chosen on 2015–2020)")
-    ax.set_ylabel("One-year return vs Russell 2000 (%)")
-    ax.set_title("Out of sample, 2021–2025: does the score sort the winners?", loc="left", color="#14213d", fontweight="bold")
-    fig.text(0.01, 0.01, "Source: SEC EDGAR Schedule 13D filings; daily prices; buy-and-hold vs IWM from the first reaction day's close. Trimmed means.",
+    fig, axes = plt.subplots(1, len(charts), figsize=(10, 4.5), dpi=150)
+    for ax, (h, (label, rows)) in zip(np.atleast_1d(axes), charts.items()):
+        labels = [r[0] for r in rows]
+        vals = [r[2] * 100 if np.isfinite(r[2]) else 0 for r in rows]
+        ax.bar(labels, vals, color=["#c1121f" if v < 0 else "#14213d" for v in vals])
+        for i, r in enumerate(rows):
+            ax.text(i, vals[i], f"n={r[1]}", ha="center", va="bottom" if vals[i] >= 0 else "top", fontsize=7, color="#555")
+        ax.axhline(0, color="#8d99ae", lw=0.8)
+        ax.set_title(label.capitalize(), loc="left", color="#14213d", fontweight="bold")
+        ax.set_xlabel(f"Score at filing (criteria chosen on 2015–{TRAIN_END})")
+        ax.set_ylabel("Return (%)")
+    fig.suptitle(f"Out of sample, {TRAIN_END + 1}–2025: does the score sort the winners?", x=0.01, ha="left", color="#14213d", fontweight="bold")
+    fig.text(0.01, 0.01, "Source: SEC EDGAR Schedule 13D filings; daily prices. Bought at the first reaction day's close. Trimmed means.",
              fontsize=7, style="italic", color="#555")
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.tight_layout(rect=(0, 0.03, 1, 0.95))
     fig.savefig(RES / "score_out_of_sample.png")
     plt.close(fig)
 
