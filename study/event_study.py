@@ -36,7 +36,10 @@ def ticker_map():
         ua = os.environ.get("SEC_USER_AGENT") or sys.exit("Set SEC_USER_AGENT to your name and email.")
         req = urllib.request.Request("https://www.sec.gov/files/company_tickers.json", headers={"User-Agent": ua})
         data = json.loads(urllib.request.urlopen(req, timeout=60).read())
-    return {str(v["cik_str"]).zfill(10): v["ticker"].replace(".", "-") for v in data.values()}
+    out = {}
+    for v in data.values():  # the SEC lists a company's main ticker first; later ones are other classes or preferreds
+        out.setdefault(str(v["cik_str"]).zfill(10), v["ticker"].replace(".", "-"))
+    return out
 
 
 def accepted_day(row):
@@ -58,6 +61,9 @@ def load_events():
     f["first_in_year"] = f["prev"].isna() | ((f["filed"] - f["prev"]).dt.days > 365)
     if CFG.get("first_time_targets_only", True):
         f = f[f["first_in_year"]]
+    if CFG.get("exclude_funds", True):
+        # SIC 6726: closed-end funds and similar investment vehicles. Their prices track a portfolio, not a business.
+        f = f[f["subject_sic"].fillna("").astype(str).str.zfill(4) != "6726"]
     names = f["filer_names"].fillna("")
     pats = [(a, re.compile(r"(?<![A-Za-z])" + re.escape(a) + r"(?![A-Za-z])", re.I)) for a in CFG["activists"]]
     f["activist"] = names.map(lambda n: next((a for a, p in pats if p.search(n)), ""))
@@ -148,13 +154,18 @@ def car(ar, lo, hi):
 
 
 def stats(x):
+    """Mean, median, and a 1%-trimmed (winsorised) mean with its t-stat and bootstrap interval.
+    Winsorising caps the top and bottom 1% so a few micro-cap moves of several hundred percent
+    can't dominate the average."""
     x = np.asarray(x, float)
     x = x[np.isfinite(x)]
     n = len(x)
     if n < 2:
-        return dict(n=n, mean=np.nan, median=np.nan, t=np.nan, lo=np.nan, hi=np.nan)
-    boot = rng.choice(x, size=(2000, n)).mean(axis=1)
-    return dict(n=n, mean=x.mean(), median=np.median(x), t=x.mean() / (x.std(ddof=1) / np.sqrt(n)),
+        return dict(n=n, mean=np.nan, median=np.nan, wmean=np.nan, t=np.nan, lo=np.nan, hi=np.nan)
+    lo_c, hi_c = np.percentile(x, [1, 99]) if n >= 50 else (x.min(), x.max())
+    w = np.clip(x, lo_c, hi_c)
+    boot = rng.choice(w, size=(2000, n)).mean(axis=1)
+    return dict(n=n, mean=x.mean(), median=np.median(x), wmean=w.mean(), t=w.mean() / (w.std(ddof=1) / np.sqrt(n)),
                 lo=np.percentile(boot, 2.5), hi=np.percentile(boot, 97.5))
 
 
@@ -207,19 +218,23 @@ def main():
              f"Filings {out['filed'].min():%b/%d/%Y} to {out['filed'].max():%b/%d/%Y}. Prices: {PRICES}. Benchmark: {BENCH}. "
              f"Market model estimated on trading days {EST[0]} to {EST[1]}. Day 0 is the first trading day the market could react.",
              "",
+             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded.",
+             "",
              "Survivorship warning: targets later delisted (often acquired) mostly lack a current ticker and drop out. "
              "That removes many of the best outcomes, so these averages are likely biased downward.",
              ""]
     for w, (lo, hi) in WINDOWS.items():
         lines += [f"## Cumulative abnormal return, days {lo:+d} to {hi:+d} ({w.replace('_', ' ')})", "",
-                  "| Group | N | Mean | Median | t-stat | 95% CI (bootstrap) |", "|---|---:|---:|---:|---:|---|"]
+                  "| Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |", "|---|---:|---:|---:|---:|---:|---|"]
         for g, d in groups.items():
             st = stats(d["car_" + w]) if len(d) else stats([])
-            lines.append(f"| {g} | {st['n']:,} | {pct(st['mean'])} | {pct(st['median'])} | {('–' if not np.isfinite(st['t']) else f"{st['t']:.2f}")} | {pct(st['lo'])} to {pct(st['hi'])} |")
+            lines.append(f"| {g} | {st['n']:,} | {pct(st['wmean'])} | {pct(st['median'])} | {pct(st['mean'])} | {('–' if not np.isfinite(st['t']) else f"{st['t']:.2f}")} | {pct(st['lo'])} to {pct(st['hi'])} |")
         lines.append("")
-    by_year = out.assign(year=pd.to_datetime(out["filed"]).dt.year).groupby("year")["car_full"].agg(["count", "mean"])
-    lines += ["## By year, days −20 to +20", "", "| Year | N | Mean |", "|---|---:|---:|"]
-    lines += [f"| {y} | {int(r['count'])} | {pct(r['mean'])} |" for y, r in by_year.iterrows()]
+    yr = out.assign(year=pd.to_datetime(out["filed"]).dt.year)
+    lines += ["## By year, days −20 to +20", "", "| Year | N | Trimmed mean | Median |", "|---|---:|---:|---:|"]
+    for y, d in yr.groupby("year"):
+        st = stats(d["car_full"])
+        lines.append(f"| {y} | {st['n']} | {pct(st['wmean'])} | {pct(st['median'])} |")
     lines += ["", "Benchmark result to compare: Brav, Jiang, Partnoy and Thomas (Journal of Finance, 2008), "
               "2001–2006 hedge fund activism: about +7% around announcement, no reversal over the next year."]
     (RES / "summary.md").write_text("\n".join(lines))

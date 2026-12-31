@@ -47,5 +47,6 @@
   "Mudrick",
   "Kingstown",
   "Driver Management"
- ]
+ ],
+ "exclude_funds": true
 }
