@@ -137,12 +137,20 @@ def abnormal_returns(stock, mkt, day):
     est = r.iloc[max(0, idx + EST[0]): idx + EST[1]]
     if len(est) < 120:
         return None
+    # Bad price data: a one-day move above +300% or below -90% around the event is almost always
+    # a split the data source failed to adjust, or a misprinted quote. Such events are dropped.
+    span = r["i"].iloc[max(0, idx + EST[0]): idx + DRIFT + 1]
+    if (span > 3).any() or (span < -0.9).any():
+        return "bad"
     b, a = np.polyfit(est["m"], est["i"], 1)
     lo, hi = idx + WIN[0], min(len(r) - 1, idx + DRIFT)
     seg = r.iloc[lo: hi + 1]
     ar = seg["i"] - (a + b * seg["m"])
     ar.index = range(WIN[0], WIN[0] + len(ar))
-    return ar, stock.loc[:r.index[idx]].iloc[-2] if idx > 0 else np.nan
+    # Buy-and-hold abnormal return for long windows: compounded, so it can't fall below -100%.
+    exp = a + b * seg["m"]
+    bh = pd.DataFrame({"i": seg["i"].values, "e": exp.values}, index=ar.index)
+    return ar, stock.loc[:r.index[idx]].iloc[-2] if idx > 0 else np.nan, bh
 
 
 WINDOWS = {"run_up": (-20, -1), "announce": (-1, 1), "post": (0, 20), "full": (-20, 20), "drift": (21, 250)}
@@ -151,6 +159,13 @@ WINDOWS = {"run_up": (-20, -1), "announce": (-1, 1), "post": (0, 20), "full": (-
 def car(ar, lo, hi):
     s = ar.loc[lo:hi]
     return s.sum() if len(s) == hi - lo + 1 else np.nan
+
+
+def bhar(bh, lo, hi):
+    s = bh.loc[lo:hi]
+    if len(s) != hi - lo + 1:
+        return np.nan
+    return (1 + s["i"]).prod() - (1 + s["e"]).prod()
 
 
 def stats(x):
@@ -186,7 +201,7 @@ def main():
     if BENCH not in px:
         sys.exit(f"No prices for the benchmark {BENCH}.")
     mkt = px[BENCH]
-    rows, paths = [], {}
+    rows, paths, n_bad = [], {}, 0
     for _, e in ev.iterrows():
         s = px.get(e["ticker"])
         if s is None or len(s) < 150:
@@ -194,12 +209,16 @@ def main():
         res = abnormal_returns(s, mkt, e["react_day"])
         if res is None:
             continue
-        ar, p_before = res
+        if isinstance(res, str):
+            n_bad += 1
+            continue
+        ar, p_before, bh = res
         if not (p_before >= CFG.get("min_price", 1.0)):
             continue
         rec = {k: e[k] for k in ["accession", "filed", "subject_name", "ticker", "filer_names", "activist", "is_activist", "period", "url"]}
         for w, (lo, hi) in WINDOWS.items():
-            rec["car_" + w] = car(ar, lo, hi)
+            # Short windows: summed abnormal returns. The one-year drift: buy-and-hold, compounded.
+            rec["car_" + w] = bhar(bh, lo, hi) if w == "drift" else car(ar, lo, hi)
         rows.append(rec)
         paths[e["accession"]] = ar.loc[WIN[0]:WIN[1]]
     out = pd.DataFrame(rows)
@@ -214,11 +233,12 @@ def main():
     lines = [f"# Share-price reaction to original Schedule 13D filings",
              "",
              f"Sample: {len(out):,} events with usable prices, from {n_all:,} first-time targets "
-             f"({n_all - len(ev):,} had no current ticker; {len(ev) - len(out):,} lacked price history or traded under ${CFG.get('min_price', 1):g}). "
+             f"({n_all - len(ev):,} had no current ticker; {n_bad:,} dropped for bad price data, a one-day move above +300% or below -90%; "
+             f"{len(ev) - len(out) - n_bad:,} lacked price history or traded under ${CFG.get('min_price', 1):g}). "
              f"Filings {out['filed'].min():%b/%d/%Y} to {out['filed'].max():%b/%d/%Y}. Prices: {PRICES}. Benchmark: {BENCH}. "
              f"Market model estimated on trading days {EST[0]} to {EST[1]}. Day 0 is the first trading day the market could react.",
              "",
-             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded.",
+             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 use a buy-and-hold (compounded) abnormal return.",
              "",
              "Survivorship warning: targets later delisted (often acquired) mostly lack a current ticker and drop out. "
              "That removes many of the best outcomes, so these averages are likely biased downward.",
