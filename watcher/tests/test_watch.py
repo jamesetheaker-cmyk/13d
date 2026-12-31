@@ -19,14 +19,14 @@ out = run()
 print(out)
 assert "2 new · 1 flagged" in out, out
 send = [b for b in out.split("\n\n") if b.startswith("SEND")]
-assert len(send) == 1 and "ACME" in send[0] and "20-DAY SETUP +3" in send[0], send
-assert "owns 7.2%" in send[0] and "undervalued and wants changes" in send[0] and "For: Filer: listed activist; Purpose: engage on value; Stake 7–10%" in send[0], send[0]
-assert "History: 211 past filings scoring ≥3: +8.8% vs the market over the next 20 days; 65% rose." in send[0], send[0]
+assert len(send) == 1 and "ACME" in send[0] and "ACTIVIST" in send[0] and "STORY SCORE" in send[0], send
+assert "owns 7.2%" in send[0] and "undervalued and wants changes" in send[0] , send[0]
+assert "History, 219 listed-activist 13Ds since 2015: next 20 days +1.7% vs Russell 2000 (58% up); next year -3% (47% beat it)." in send[0], send[0]
 assert any(b.startswith("skip") and "GLOBEX" in b and "13D/A amendment" in b for b in out.split("\n\n")), "the amendment is scored but not sent"
 assert "Anson" not in out, "Hanson must not match Anson"
 rows = list(csv.DictReader((tmp / "filings.csv").open()))
 assert [r["ticker"] for r in rows] == ["GBX", "ACME"], rows
-assert [r["sent"] for r in rows] == ["False", "True"] and rows[1]["score"] == "3", rows
+assert [r["sent"] for r in rows] == ["False", "True"] and rows[1]["score"] == "0", rows
 
 # 3. Third run: nothing new.
 assert "0 new · 0 flagged" in run()

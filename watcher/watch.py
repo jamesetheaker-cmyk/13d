@@ -120,10 +120,8 @@ def rate(f):
              "funds": f.get("funds"), "mcap": f.get("mcap"), "run_up": f.get("run_up"), "prior_year": f.get("prior_year"),
              "below_52w_high": f.get("below_52w_high")}
     th = CRIT["thresholds"]
-    # The 20-day setup decides what is sent; the one-year score is shown for context.
-    f["score"], f["pro"], f["con"] = scoring.score(facts, {**CRIT["horizons"]["trade"], "thresholds": th})
-    if "hold" in CRIT["horizons"]:
-        f["hold_score"], f["hold_pro"], f["hold_con"] = scoring.score(facts, {**CRIT["horizons"]["hold"], "thresholds": th})
+    # The one-year story score: criteria that pointed the same way in 2015–2020 and 2021–2025.
+    f["score"], f["pro"], f["con"] = scoring.score(facts, {**CRIT["horizons"]["hold"], "thresholds": th})
 
 
 def tickers():
@@ -145,12 +143,23 @@ def classify(f, tick):
     return True
 
 
+def story_type(f):
+    """Which kind of activist story this is, if any. The study found these two worth following:
+    a listed activist (any purpose), or a fund or company asking for board seats or a proxy fight.
+    Individuals' board requests and outright bids for control did not do better than the rest."""
+    if f["activist"]:
+        return "activist"
+    if f.get("intent") == "board" and f.get("filer_type") != "individual":
+        return "board"
+    return ""
+
+
 def worth_sending(f):
     if f["watched"]:
         return True
-    if f.get("score") is None:  # no criteria yet: fall back to activists only, or everything
-        return bool(f["activist"]) or not CFG.get("only_flagged")
-    return f["score"] >= CFG.get("min_score", 3)
+    if CFG.get("send_all"):
+        return True
+    return bool(story_type(f))
 
 
 def when(iso):
@@ -173,7 +182,8 @@ def money(x):
 def message(f):
     kind = "13D/A amendment" if f["amendment"] else "NEW 13D"
     who = ", ".join(f["filers"][:2]) or "Unknown filer"
-    head = f"<b>{kind}</b>" + (f" · 20-DAY SETUP {f['score']:+d}" if f.get("score") is not None else "") + (" · ON YOUR WATCHLIST" if f["watched"] else "")
+    tag = {"activist": "ACTIVIST", "board": "BOARD FIGHT"}.get(story_type(f), "")
+    head = f"<b>{kind}</b>" + (f" · {tag}" if tag else "") + (f" · STORY SCORE {f['score']:+d}" if f.get("score") is not None else "") + (" · ON YOUR WATCHLIST" if f["watched"] else "")
     lines = [head, f"<b>{html.escape(f['subject'])}</b>" + (f" ({f['ticker']})" if f["ticker"] else "")]
     # The story in one line: who, how much, what they want, and where the stock is.
     story = html.escape(who) + (f" ({html.escape(f['activist'])})" if f["activist"] and f["activist"].lower() not in who.lower() else "")
@@ -193,18 +203,11 @@ def message(f):
         lines.append("<b>For:</b> " + "; ".join(html.escape(c) for c in f["pro"]))
     if f.get("con"):
         lines.append("<b>Against:</b> " + "; ".join(html.escape(c) for c in f["con"]))
-    sc = f.get("score")
-    if sc is not None:
-        key = str(min(sc, 5)) if sc > 0 else str(max(sc, -2))
-        br = CRIT["horizons"]["trade"].get("base_rates", {}).get(key)
-        if br and br.get("n") and br.get("mean") is not None:
-            lines.append(f"<b>History:</b> {br['n']} past filings scoring {'≥' + key if sc > 0 else key}: "
-                         f"{br['mean']:+.1%} vs the market over the next 20 days; {br['hit']:.0%} rose.")
-    if f.get("hold_score") is not None:
-        hk = str(min(f["hold_score"], 5)) if f["hold_score"] > 0 else str(max(f["hold_score"], -3))
-        hb = CRIT["horizons"]["hold"].get("base_rates", {}).get(hk)
-        if hb and hb.get("mean") is not None:
-            lines.append(f"<b>One-year score {f['hold_score']:+d}:</b> past filings like it {hb['mean']:+.0%} vs Russell 2000, {hb['hit']:.0%} beat it.")
+    g = (CRIT or {}).get("groups", {}).get(story_type(f) or "all")
+    if g:
+        who_ = {"activist": "listed-activist 13Ds", "board": "board-fight 13Ds by funds and companies", "all": "first-time 13Ds"}[story_type(f) or "all"]
+        lines.append(f"<b>History, {g['n']:,} {who_} since 2015:</b> next 20 days {g['d20']:+.1%} vs Russell 2000 ({g['hit20']:.0%} up); "
+                     f"next year {g['y1']:+.0%} ({g['hit1']:.0%} beat it).")
     if f.get("purpose"):
         lines.append("<i>Item 4:</i> " + html.escape(f["purpose"][:240]) + ("…" if len(f["purpose"]) > 240 else ""))
     lines.append(f"Filed {when(f['filed'])} · {f['link']}")

@@ -196,6 +196,14 @@ def main():
                                  "hit": None if not np.isfinite(st["hit"]) else round(float(st["hit"]), 3)}
         crit["horizons"][h] = {"label": label, **sel, "held_good": held_good, "held_bad": held_bad, "base_rates": rates}
 
+    # The watcher's alert rule, and what history says about the filings it would have sent.
+    groups = {"all": ev.index == ev.index, "activist": ev["is_activist"],
+              "board": (ev["intent"] == "board") & (ev["filer_type"] != "individual") & ~ev["is_activist"]}
+    crit["groups"] = {}
+    for g, m in groups.items():
+        a20, a250 = summary(ev.loc[m, "car_inv20"]), summary(ev.loc[m, "car_inv250"])
+        crit["groups"][g] = {"n": int(m.sum()), "d20": round(float(a20["mean"]), 4), "hit20": round(float(a20["hit"]), 3),
+                             "y1": round(float(a250["mean"]), 4), "hit1": round(float(a250["hit"]), 3)}
     rec = ev.dropna(subset=["car_inv250"]).groupby("lead_filer")["car_inv250"].agg(["mean", "count"])
     crit["filer_records"] = {k: round(float(v["mean"]), 4) for k, v in rec[rec["count"] >= 2].iterrows()}
     (RES / "criteria.json").write_text(json.dumps(crit, indent=1, ensure_ascii=False))

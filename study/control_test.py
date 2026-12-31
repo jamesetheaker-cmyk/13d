@@ -74,6 +74,10 @@ def main():
     ev["filed"] = pd.to_datetime(ev["filed"])
     tick_of = dict(zip(ev["subject_cik"].astype(str).str.zfill(10), ev["ticker"]))
     allf = pd.read_csv(DATA / "filings_13d.csv", dtype=str)
+    # Entry day = the first day the market could react (a filing after 16:00 ET counts from the next day),
+    # the same rule as the event study. Buying at the filing date's close would include the reaction.
+    from event_study import accepted_day
+    react = {r["accession"]: accepted_day(r) for _, r in allf.iterrows()}
     allf["d"] = pd.to_datetime(allf["date_filed"])
     allf["ticker"] = allf["subject_cik"].str.zfill(10).map(tick_of)
     hits = allf.dropna(subset=["ticker"])
@@ -90,8 +94,7 @@ def main():
         t = e["ticker"]
         if t not in P.columns:
             continue
-        i = pos.searchsorted(pd.Timestamp(e["filed"]))
-        # The study's day 0 is the first day the market could react; the filing date is within a day of it.
+        i = pos.searchsorted(react.get(e["accession"], pd.Timestamp(e["filed"])))
         if i >= len(pos) - 21 or i < 250:
             continue
         d = pos[i]
