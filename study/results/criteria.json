@@ -1,0 +1,26 @@
+{
+ "good": [
+  "Filer: other fund",
+  "Purpose: board seats or proxy fight",
+  "Size: under $100m",
+  "Size: $100m–$500m",
+  "Prior year: worst third vs IWM"
+ ],
+ "bad": [
+  "Filer: listed activist",
+  "Filer: individual",
+  "Filer: poor record",
+  "Purpose: bid for control",
+  "Size: over $2bn"
+ ],
+ "train_end": 2020,
+ "held_out_of_sample": [
+  "Filer: other fund",
+  "Purpose: board seats or proxy fight",
+  "Size: under $100m",
+  "Size: $100m–$500m",
+  "Filer: individual",
+  "Purpose: bid for control",
+  "Size: over $2bn"
+ ]
+}
