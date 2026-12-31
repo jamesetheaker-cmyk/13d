@@ -12,9 +12,8 @@ Control pool: 3,092 US stocks that were 13D targets at some point between 2015 a
 
 | Score | N | 13D targets | Look-alikes | 13D premium | 95% CI | Targets beat their look-alikes |
 |---|---:|---:|---:|---:|---|---:|
-| 0 or less | 949 | -0.7% | -0.3% | -0.4% | -1.7% to +0.9% | 49% |
-| 1–2 | 479 | -2.9% | -2.2% | -0.7% | -2.9% to +1.5% | 46% |
-| 3+ | 239 | +3.4% | -1.8% | +5.1% | +0.6% to +9.5% | 55% |
+| 0 or less | 1297 | -0.3% | -0.7% | +0.4% | -0.8% to +1.6% | 50% |
+| 1–2 | 370 | -2.9% | -2.2% | -0.7% | -3.7% to +2.4% | 48% |
 
 ## Who filed and why, all years
 

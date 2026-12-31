@@ -1,8 +1,8 @@
 {
  "train_end": 2020,
  "thresholds": {
-  "run_up_low": -0.03693002612584908,
-  "run_up_high": 0.0723708732050203,
+  "run_up_low": -0.03667715908539097,
+  "run_up_high": 0.06422371484931935,
   "prior_low": -0.31747028335385774,
   "prior_high": -0.002432505503010579
  },
@@ -10,88 +10,32 @@
   "trade": {
    "label": "20 days",
    "clean_good": [
-    "Filer: listed activist",
-    "Run-up before filing: high third",
-    "Prior year: worst third vs IWM",
-    "Price 30%+ below 52-week high"
+    "Size: under $100m"
    ],
    "clean_bad": [
     "Filer: company",
-    "Run-up before filing: low third",
-    "Prior year: best third vs IWM",
-    "Price within 10% of 52-week high"
+    "Filer: poor record",
+    "Purpose: engage on value",
+    "Size: over $2bn"
    ],
-   "good": [
-    "Filer: listed activist",
-    "Purpose: board seats or proxy fight",
-    "Run-up before filing: high third",
-    "Prior year: worst third vs IWM",
-    "Price 30%+ below 52-week high"
-   ],
+   "good": [],
    "bad": [
-    "Filer: company",
-    "Stake 20% or more",
-    "Run-up before filing: low third",
-    "Prior year: best third vs IWM",
-    "Price within 10% of 52-week high"
+    "Filer: company"
    ],
-   "held_good": [
-    "Filer: listed activist",
-    "Run-up before filing: high third",
-    "Prior year: worst third vs IWM",
-    "Price 30%+ below 52-week high"
-   ],
+   "held_good": [],
    "held_bad": [
-    "Filer: company",
-    "Run-up before filing: low third",
-    "Prior year: best third vs IWM",
-    "Price within 10% of 52-week high"
+    "Filer: company"
    ],
    "base_rates": {
-    "-3": {
-     "n": 200,
-     "mean": -0.034,
-     "hit": 0.4
-    },
-    "-2": {
-     "n": 439,
-     "mean": -0.0566,
-     "hit": 0.38
-    },
     "-1": {
-     "n": 543,
-     "mean": -0.0157,
-     "hit": 0.449
+     "n": 550,
+     "mean": -0.0106,
+     "hit": 0.453
     },
     "0": {
-     "n": 567,
-     "mean": 0.003,
-     "hit": 0.515
-    },
-    "1": {
-     "n": 1237,
-     "mean": 0.05,
-     "hit": 0.606
-    },
-    "2": {
-     "n": 748,
-     "mean": 0.0669,
-     "hit": 0.622
-    },
-    "3": {
-     "n": 367,
-     "mean": 0.0959,
-     "hit": 0.687
-    },
-    "4": {
-     "n": 69,
-     "mean": 0.0809,
-     "hit": 0.71
-    },
-    "5": {
-     "n": 3,
-     "mean": 0.0579,
-     "hit": 0.667
+     "n": 2497,
+     "mean": 0.0078,
+     "hit": 0.503
     }
    }
   },
@@ -100,7 +44,8 @@
    "clean_good": [
     "Filer: other fund",
     "Purpose: board seats or proxy fight",
-    "Size: under $100m"
+    "Size: under $100m",
+    "Run-up before filing: high third"
    ],
    "clean_bad": [
     "Filer: listed activist",

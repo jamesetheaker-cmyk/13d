@@ -1,6 +1,6 @@
 # Share-price reaction to original Schedule 13D filings
 
-Sample: 3,047 events with usable prices, from 8,938 first-time targets (4,434 had no current ticker; 163 dropped for bad price data, a one-day move above +300% or below -90%; 1,294 lacked price history or traded under $1). Filings Jan/02/2015 to Dec/31/2025. Prices: yfinance. Benchmark: SPY. Market model estimated on trading days -250 to -30. Day 0 is the first trading day the market could react.
+Sample: 3,047 events with usable prices, from 8,938 first-time targets (4,434 had no current ticker; 163 dropped for bad price data, a one-day move above +300% or below -90%; 1,294 lacked price history or traded under $1). Filings Jan/02/2015 to Dec/31/2025. Prices: yfinance. Benchmark: SPY. Abnormal return: the stock's daily return minus the Russell 2000's (IWM). Day 0 is the first trading day the market could react.
 
 Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 and the one-year holding (+1 to +250) use a buy-and-hold (compounded) return minus the Russell 2000's (IWM) over the same days.
 
@@ -10,41 +10,41 @@ Survivorship warning: targets later delisted (often acquired) mostly lack a curr
 
 | Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |
 |---|---:|---:|---:|---:|---:|---|
-| All first-time targets | 3,047 | +3.29% | +0.92% | +3.51% | 5.70 | +2.16% to +4.41% |
-| Listed activists | 219 | +2.45% | +1.46% | +2.30% | 2.93 | +0.77% to +4.10% |
-| Other filers | 2,828 | +3.39% | +0.65% | +3.61% | 5.47 | +2.14% to +4.60% |
-| Before the rule change | 2,344 | +2.52% | +0.66% | +2.84% | 4.19 | +1.31% to +3.76% |
-| After the rule change | 703 | +5.94% | +1.27% | +5.77% | 3.93 | +3.16% to +8.91% |
+| All first-time targets | 3,047 | +3.38% | +0.77% | +3.61% | 6.12 | +2.32% to +4.46% |
+| Listed activists | 219 | +1.02% | +1.09% | +0.83% | 1.38 | -0.49% to +2.53% |
+| Other filers | 2,828 | +3.63% | +0.70% | +3.83% | 6.08 | +2.46% to +4.82% |
+| Before the rule change | 2,344 | +2.90% | +0.70% | +3.19% | 5.02 | +1.72% to +4.03% |
+| After the rule change | 703 | +4.92% | +1.00% | +5.01% | 3.30 | +2.22% to +7.93% |
 
 ## Abnormal return, days -1 to +1 (announce)
 
 | Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |
 |---|---:|---:|---:|---:|---:|---|
-| All first-time targets | 3,047 | +1.93% | +0.64% | +2.20% | 10.21 | +1.57% to +2.28% |
-| Listed activists | 219 | +3.49% | +1.52% | +3.53% | 7.85 | +2.64% to +4.38% |
-| Other filers | 2,828 | +1.81% | +0.52% | +2.09% | 8.98 | +1.42% to +2.20% |
-| Before the rule change | 2,344 | +1.96% | +0.66% | +2.18% | 9.77 | +1.58% to +2.35% |
-| After the rule change | 703 | +1.98% | +0.55% | +2.25% | 4.05 | +1.07% to +2.92% |
+| All first-time targets | 3,047 | +1.94% | +0.75% | +2.19% | 10.57 | +1.59% to +2.29% |
+| Listed activists | 219 | +3.38% | +1.71% | +3.41% | 8.13 | +2.61% to +4.21% |
+| Other filers | 2,828 | +1.83% | +0.65% | +2.09% | 9.31 | +1.46% to +2.23% |
+| Before the rule change | 2,344 | +1.97% | +0.82% | +2.20% | 10.06 | +1.60% to +2.36% |
+| After the rule change | 703 | +1.89% | +0.55% | +2.15% | 3.95 | +0.99% to +2.82% |
 
 ## Abnormal return, days +0 to +20 (post)
 
 | Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |
 |---|---:|---:|---:|---:|---:|---|
-| All first-time targets | 3,047 | +2.03% | +1.03% | +2.33% | 4.60 | +1.19% to +2.92% |
-| Listed activists | 219 | +6.25% | +3.65% | +6.43% | 8.74 | +4.84% to +7.65% |
-| Other filers | 2,828 | +1.70% | +0.70% | +2.01% | 3.59 | +0.79% to +2.61% |
-| Before the rule change | 2,344 | +2.44% | +1.36% | +2.79% | 5.28 | +1.57% to +3.36% |
-| After the rule change | 703 | +0.47% | -0.28% | +0.80% | 0.43 | -1.68% to +2.64% |
+| All first-time targets | 3,047 | +1.87% | +0.56% | +2.20% | 4.59 | +1.08% to +2.70% |
+| Listed activists | 219 | +4.52% | +3.45% | +4.72% | 6.67 | +3.22% to +5.88% |
+| Other filers | 2,828 | +1.65% | +0.23% | +2.01% | 3.77 | +0.72% to +2.49% |
+| Before the rule change | 2,344 | +2.56% | +0.82% | +2.95% | 6.05 | +1.76% to +3.41% |
+| After the rule change | 703 | -0.53% | -0.79% | -0.30% | -0.50 | -2.55% to +1.59% |
 
 ## Abnormal return, days -20 to +20 (full)
 
 | Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |
 |---|---:|---:|---:|---:|---:|---|
-| All first-time targets | 3,047 | +5.59% | +2.45% | +5.84% | 7.37 | +4.14% to +7.11% |
-| Listed activists | 219 | +8.35% | +4.60% | +8.73% | 7.82 | +6.26% to +10.56% |
-| Other filers | 2,828 | +5.37% | +1.95% | +5.62% | 6.58 | +3.74% to +7.05% |
-| Before the rule change | 2,344 | +5.36% | +2.49% | +5.63% | 6.62 | +3.75% to +6.95% |
-| After the rule change | 703 | +6.54% | +1.73% | +6.57% | 3.40 | +2.83% to +10.56% |
+| All first-time targets | 3,047 | +5.48% | +1.87% | +5.82% | 7.87 | +4.14% to +6.88% |
+| Listed activists | 219 | +5.16% | +3.14% | +5.54% | 5.54 | +3.24% to +7.06% |
+| Other filers | 2,828 | +5.50% | +1.70% | +5.84% | 7.32 | +3.99% to +7.02% |
+| Before the rule change | 2,344 | +5.78% | +2.30% | +6.15% | 7.88 | +4.35% to +7.24% |
+| After the rule change | 703 | +4.56% | +0.30% | +4.71% | 2.53 | +0.92% to +8.27% |
 
 ## Abnormal return, days +21 to +250 (drift, vs IWM)
 
@@ -60,11 +60,11 @@ Survivorship warning: targets later delisted (often acquired) mostly lack a curr
 
 | Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |
 |---|---:|---:|---:|---:|---:|---|
-| All first-time targets | 3,047 | +0.63% | +0.25% | +0.93% | 1.53 | -0.16% to +1.42% |
-| Listed activists | 219 | +3.37% | +2.04% | +3.58% | 5.39 | +2.19% to +4.60% |
-| Other filers | 2,828 | +0.40% | -0.11% | +0.72% | 0.91 | -0.48% to +1.27% |
-| Before the rule change | 2,344 | +1.11% | +0.51% | +1.41% | 2.54 | +0.26% to +2.02% |
-| After the rule change | 703 | -0.99% | -0.96% | -0.68% | -0.99 | -2.92% to +1.12% |
+| All first-time targets | 3,047 | +0.48% | -0.18% | +0.81% | 1.25 | -0.26% to +1.24% |
+| Listed activists | 219 | +1.70% | +1.47% | +1.91% | 2.93 | +0.58% to +2.86% |
+| Other filers | 2,828 | +0.37% | -0.45% | +0.72% | 0.91 | -0.42% to +1.20% |
+| Before the rule change | 2,344 | +1.20% | +0.16% | +1.59% | 2.97 | +0.41% to +2.00% |
+| After the rule change | 703 | -1.98% | -1.61% | -1.80% | -2.03 | -3.84% to +0.08% |
 
 ## Abnormal return, days +1 to +250 (bought after the filing, one year vs IWM)
 
@@ -80,25 +80,25 @@ Survivorship warning: targets later delisted (often acquired) mostly lack a curr
 
 | Window | Before | After | Difference | 95% CI of difference | p (two-sided) |
 |---|---:|---:|---:|---|---:|
-| run up | +2.52% | +5.94% | +3.41% | +0.25% to +6.64% | 0.036 |
-| announce | +1.96% | +1.98% | +0.01% | -1.03% to +1.09% | 0.985 |
-| bought after the filing, 20 days | +1.11% | -0.99% | -2.10% | -4.23% to +0.07% | 0.059 |
-| full | +5.36% | +6.54% | +1.18% | -2.74% to +5.31% | 0.576 |
+| run up | +2.90% | +4.92% | +2.02% | -1.12% to +5.23% | 0.215 |
+| announce | +1.97% | +1.89% | -0.09% | -1.11% to +0.96% | 0.840 |
+| bought after the filing, 20 days | +1.20% | -1.98% | -3.18% | -5.19% to -1.11% | 0.003 |
+| full | +5.78% | +4.56% | -1.22% | -4.84% to +2.74% | 0.536 |
 
 ## By year, days −20 to +20
 
 | Year | N | Trimmed mean | Median |
 |---|---:|---:|---:|
-| 2015 | 227 | +7.07% | +2.72% |
-| 2016 | 189 | +8.59% | +4.50% |
-| 2017 | 243 | +6.07% | +0.51% |
-| 2018 | 238 | +5.46% | +0.27% |
-| 2019 | 235 | +8.80% | +4.76% |
-| 2020 | 247 | +10.61% | +5.65% |
-| 2021 | 266 | -9.36% | -5.50% |
-| 2022 | 315 | +10.74% | +8.19% |
-| 2023 | 345 | +2.38% | +2.24% |
-| 2024 | 369 | +4.57% | +1.36% |
-| 2025 | 373 | +7.86% | +1.37% |
+| 2015 | 227 | +7.20% | +3.55% |
+| 2016 | 189 | +5.49% | +1.29% |
+| 2017 | 243 | +6.44% | +2.69% |
+| 2018 | 238 | +6.53% | +1.81% |
+| 2019 | 235 | +7.55% | +1.86% |
+| 2020 | 247 | +10.93% | +6.12% |
+| 2021 | 266 | +5.45% | +0.92% |
+| 2022 | 315 | +4.94% | +2.29% |
+| 2023 | 345 | -0.19% | +1.26% |
+| 2024 | 369 | +2.98% | +0.54% |
+| 2025 | 373 | +5.87% | +0.30% |
 
 Benchmark result to compare: Brav, Jiang, Partnoy and Thomas (Journal of Finance, 2008), 2001–2006 hedge fund activism: about +7% around announcement, no reversal over the next year.
