@@ -1,0 +1,13 @@
+Description:           Master Index of EDGAR Dissemination Feed by Form Type
+Last Data Received:    June 30, 2025
+
+Form Type        Company Name                                                  CIK         Date Filed  File Name
+--------------------------------------------------------------------------------------------------------------------------------------------
+SC 13D           ACME DEVICES INC                                              111111      2025-05-12  edgar/data/111111/0000950170-25-000001.txt
+SC 13D           Pershing Square Capital Management, L.P.                      1336528     2025-05-12  edgar/data/111111/0000950170-25-000001.txt
+SC 13D/A         ACME DEVICES INC                                              111111      2025-05-15  edgar/data/111111/0000950170-25-000009.txt
+SC 13G           SOMECO                                                        999999      2025-05-15  edgar/data/999999/0000950170-25-000010.txt
+SCHEDULE 13D     GLOBEX CORP                                                   222222      2025-05-20  edgar/data/222222/0001193125-25-000002.txt
+SCHEDULE 13D     INITECH INC                                                   333333      2025-06-02  edgar/data/333333/0001193125-25-000003.txt
+SCHEDULE 13D     DEFUNCT CO                                                    444444      2025-06-03  edgar/data/444444/0001193125-25-000004.txt
+SCHEDULE 13D     ACME DEVICES INC                                              111111      2025-06-10  edgar/data/111111/0001193125-25-000005.txt

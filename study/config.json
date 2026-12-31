@@ -1,0 +1,51 @@
+{
+ "rule_change_date": "2024-02-05",
+ "benchmark": "SPY",
+ "estimation_window": [
+  -250,
+  -30
+ ],
+ "event_window": [
+  -20,
+  20
+ ],
+ "drift_end": 250,
+ "min_price": 1.0,
+ "first_time_targets_only": true,
+ "activists": [
+  "Pershing Square",
+  "Elliott",
+  "Starboard",
+  "Trian",
+  "ValueAct",
+  "Icahn",
+  "JANA Partners",
+  "Third Point",
+  "Engaged Capital",
+  "Ancora",
+  "Land & Buildings",
+  "Saba Capital",
+  "Mantle Ridge",
+  "Sachem Head",
+  "Corvex",
+  "Legion Partners",
+  "Politan",
+  "Cevian",
+  "Irenic",
+  "Anson",
+  "Blackwells",
+  "Carronade",
+  "Inclusive Capital",
+  "D.E. Shaw",
+  "Barington",
+  "Impactive",
+  "Palliser",
+  "Oasis Management",
+  "Bluebell",
+  "Glenview",
+  "Lone Pine",
+  "Mudrick",
+  "Kingstown",
+  "Driver Management"
+ ]
+}
