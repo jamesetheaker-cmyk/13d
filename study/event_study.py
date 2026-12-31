@@ -21,6 +21,7 @@ DATA = Path(os.environ.get("DATA_DIR", HERE / "data"))
 RES = Path(os.environ.get("RESULTS_DIR", HERE / "results"))
 PRICES = os.environ.get("PRICES", "yfinance")
 BENCH = CFG.get("benchmark", "SPY")
+SMALL = CFG.get("small_cap_benchmark", "IWM")         # Russell 2000: the right yardstick for small targets
 RULE = pd.Timestamp(CFG["rule_change_date"])          # 5-business-day deadline in force
 EST = CFG["estimation_window"]                        # e.g. [-250, -30]
 WIN = CFG["event_window"]                             # e.g. [-20, 20]
@@ -127,9 +128,9 @@ def load_prices(tickers, start, end):
 
 
 # ---------- the study ----------
-def abnormal_returns(stock, mkt, day):
-    """Market-model abnormal returns for one event. Returns {rel_day: AR} or None."""
-    r = pd.concat([stock.pct_change(), mkt.pct_change()], axis=1, keys=["i", "m"]).dropna()
+def abnormal_returns(stock, mkt, day, small):
+    """Market-model abnormal returns for one event, plus price features known at the filing."""
+    r = pd.concat([stock.pct_change(), mkt.pct_change(), small.pct_change()], axis=1, keys=["i", "m", "s"]).dropna()
     r = r[np.isfinite(r).all(axis=1)]
     idx = r.index.searchsorted(day)          # first trading day on or after the reaction day
     if idx >= len(r) or idx + EST[0] < 0:
@@ -148,13 +149,22 @@ def abnormal_returns(stock, mkt, day):
     ar = seg["i"] - (a + b * seg["m"])
     ar.index = range(WIN[0], WIN[0] + len(ar))
     # Buy-and-hold abnormal return for long windows: compounded, so it can't fall below -100%.
-    # Benchmark is the market itself (market-adjusted): compounding a fitted daily alpha over a
-    # year explodes for small stocks.
-    bh = pd.DataFrame({"i": seg["i"].values, "e": seg["m"].values}, index=ar.index)
-    return ar, stock.loc[:r.index[idx]].iloc[-2] if idx > 0 else np.nan, bh
+    # Long windows: buy-and-hold against the Russell 2000 (IWM). Compounding a fitted daily alpha
+    # over a year explodes for small stocks, and the S&P 500 beat small caps for most of the decade.
+    bh = pd.DataFrame({"i": seg["i"].values, "e": seg["s"].values}, index=ar.index)
+    # Known at the filing: distance below the 52-week high, and the prior year's return against IWM.
+    px = stock.reindex(r.index)
+    before = px.iloc[max(0, idx - 250): idx]
+    feats = {"below_52w_high": before.iloc[-1] / before.max() - 1 if len(before) > 60 else np.nan}
+    yr = r.iloc[max(0, idx - 250): max(0, idx - 20)]
+    feats["prior_year_vs_iwm"] = (1 + yr["i"]).prod() - (1 + yr["s"]).prod() if len(yr) > 150 else np.nan
+    return ar, stock.loc[:r.index[idx]].iloc[-2] if idx > 0 else np.nan, bh, feats
 
 
-WINDOWS = {"run_up": (-20, -1), "announce": (-1, 1), "post": (0, 20), "full": (-20, 20), "drift": (21, 250)}
+WINDOWS = {"run_up": (-20, -1), "announce": (-1, 1), "post": (0, 20), "full": (-20, 20), "drift": (21, 250),
+           "inv20": (1, 20), "inv250": (1, 250)}
+# inv20 / inv250: what an investor who bought at the close of the first reaction day would have earned.
+BUY_HOLD = {"drift", "inv250"}
 
 
 def car(ar, lo, hi):
@@ -185,6 +195,22 @@ def stats(x):
                 lo=np.percentile(boot, 2.5), hi=np.percentile(boot, 97.5))
 
 
+def wins(x):
+    x = np.asarray(x, float); x = x[np.isfinite(x)]
+    if len(x) >= 50:
+        x = np.clip(x, *np.percentile(x, [1, 99]))
+    return x
+
+
+def diff_test(before, after, n=4000):
+    b, a = wins(before), wins(after)
+    boot = rng.choice(a, (n, len(a))).mean(1) - rng.choice(b, (n, len(b))).mean(1)
+    d = a.mean() - b.mean()
+    # Two-sided p from the bootstrap: how often the resampled difference lands on the other side of zero.
+    p = min(1.0, 2 * min((boot <= 0).mean(), (boot >= 0).mean()))
+    return dict(b=b.mean(), a=a.mean(), d=d, lo=np.percentile(boot, 2.5), hi=np.percentile(boot, 97.5), p=p)
+
+
 def pct(v):
     return "–" if not np.isfinite(v) else f"{v * 100:+.2f}%"
 
@@ -198,28 +224,29 @@ def main():
     ev = ev.dropna(subset=["ticker"])
     start = ev["react_day"].min() - pd.Timedelta(days=420)
     end = ev["react_day"].max() + pd.Timedelta(days=380)
-    px = load_prices(sorted(set(ev["ticker"]) | {BENCH}), start, end)
-    if BENCH not in px:
-        sys.exit(f"No prices for the benchmark {BENCH}.")
-    mkt = px[BENCH]
+    px = load_prices(sorted(set(ev["ticker"]) | {BENCH, SMALL}), start, end)
+    if BENCH not in px or SMALL not in px:
+        sys.exit(f"No prices for the benchmarks {BENCH} / {SMALL}.")
+    mkt, small = px[BENCH], px[SMALL]
     rows, paths, n_bad = [], {}, 0
     for _, e in ev.iterrows():
         s = px.get(e["ticker"])
         if s is None or len(s) < 150:
             continue
-        res = abnormal_returns(s, mkt, e["react_day"])
+        res = abnormal_returns(s, mkt, e["react_day"], small)
         if res is None:
             continue
         if isinstance(res, str):
             n_bad += 1
             continue
-        ar, p_before, bh = res
+        ar, p_before, bh, feats = res
         if not (p_before >= CFG.get("min_price", 1.0)):
             continue
-        rec = {k: e[k] for k in ["accession", "filed", "subject_name", "ticker", "filer_names", "activist", "is_activist", "period", "url"]}
+        rec = {k: e[k] for k in ["accession", "filed", "subject_name", "ticker", "subject_cik", "subject_sic", "filer_names", "activist", "is_activist", "period", "url"]}
+        rec.update(feats, price_before=p_before)
         for w, (lo, hi) in WINDOWS.items():
             # Short windows: summed abnormal returns. The one-year drift: buy-and-hold, compounded.
-            rec["car_" + w] = bhar(bh, lo, hi) if w == "drift" else car(ar, lo, hi)
+            rec["car_" + w] = bhar(bh, lo, hi) if w in BUY_HOLD else car(ar, lo, hi)
         rows.append(rec)
         paths[e["accession"]] = ar.loc[WIN[0]:WIN[1]]
     out = pd.DataFrame(rows)
@@ -239,18 +266,28 @@ def main():
              f"Filings {out['filed'].min():%b/%d/%Y} to {out['filed'].max():%b/%d/%Y}. Prices: {PRICES}. Benchmark: {BENCH}. "
              f"Market model estimated on trading days {EST[0]} to {EST[1]}. Day 0 is the first trading day the market could react.",
              "",
-             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 use a buy-and-hold (compounded) return minus the S&P 500's over the same days.",
+             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 and the one-year holding (+1 to +250) use a buy-and-hold (compounded) return minus the Russell 2000's (IWM) over the same days.",
              "",
              "Survivorship warning: targets later delisted (often acquired) mostly lack a current ticker and drop out. "
              "That removes many of the best outcomes, so these averages are likely biased downward.",
              ""]
+    names = {"run_up": "run up", "announce": "announce", "post": "post", "full": "full", "drift": "drift, vs IWM",
+             "inv20": "bought after the filing, 20 days", "inv250": "bought after the filing, one year vs IWM"}
     for w, (lo, hi) in WINDOWS.items():
-        lines += [f"## Cumulative abnormal return, days {lo:+d} to {hi:+d} ({w.replace('_', ' ')})", "",
+        lines += [f"## Abnormal return, days {lo:+d} to {hi:+d} ({names[w]})", "",
                   "| Group | N | Trimmed mean | Median | Raw mean | t-stat | 95% CI (bootstrap) |", "|---|---:|---:|---:|---:|---:|---|"]
         for g, d in groups.items():
             st = stats(d["car_" + w]) if len(d) else stats([])
             lines.append(f"| {g} | {st['n']:,} | {pct(st['wmean'])} | {pct(st['median'])} | {pct(st['mean'])} | {('–' if not np.isfinite(st['t']) else f"{st['t']:.2f}")} | {pct(st['lo'])} to {pct(st['hi'])} |")
         lines.append("")
+    # Did the shorter deadline change anything? Difference after minus before, with a bootstrap interval.
+    b, a = out[out["period"].str.startswith("before")], out[out["period"].str.startswith("after")]
+    lines += ["## Before vs after the Feb/05/2024 rule: is the difference real?", "",
+              "| Window | Before | After | Difference | 95% CI of difference | p (two-sided) |", "|---|---:|---:|---:|---|---:|"]
+    for w in ["run_up", "announce", "inv20", "full"]:
+        d = diff_test(b["car_" + w], a["car_" + w])
+        lines.append(f"| {names[w]} | {pct(d['b'])} | {pct(d['a'])} | {pct(d['d'])} | {pct(d['lo'])} to {pct(d['hi'])} | {d['p']:.3f} |")
+    lines.append("")
     yr = out.assign(year=pd.to_datetime(out["filed"]).dt.year)
     lines += ["## By year, days −20 to +20", "", "| Year | N | Trimmed mean | Median |", "|---|---:|---:|---:|"]
     for y, d in yr.groupby("year"):
