@@ -148,8 +148,9 @@ def abnormal_returns(stock, mkt, day):
     ar = seg["i"] - (a + b * seg["m"])
     ar.index = range(WIN[0], WIN[0] + len(ar))
     # Buy-and-hold abnormal return for long windows: compounded, so it can't fall below -100%.
-    exp = a + b * seg["m"]
-    bh = pd.DataFrame({"i": seg["i"].values, "e": exp.values}, index=ar.index)
+    # Benchmark is the market itself (market-adjusted): compounding a fitted daily alpha over a
+    # year explodes for small stocks.
+    bh = pd.DataFrame({"i": seg["i"].values, "e": seg["m"].values}, index=ar.index)
     return ar, stock.loc[:r.index[idx]].iloc[-2] if idx > 0 else np.nan, bh
 
 
@@ -238,7 +239,7 @@ def main():
              f"Filings {out['filed'].min():%b/%d/%Y} to {out['filed'].max():%b/%d/%Y}. Prices: {PRICES}. Benchmark: {BENCH}. "
              f"Market model estimated on trading days {EST[0]} to {EST[1]}. Day 0 is the first trading day the market could react.",
              "",
-             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 use a buy-and-hold (compounded) abnormal return.",
+             "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 use a buy-and-hold (compounded) return minus the S&P 500's over the same days.",
              "",
              "Survivorship warning: targets later delisted (often acquired) mostly lack a current ticker and drop out. "
              "That removes many of the best outcomes, so these averages are likely biased downward.",
