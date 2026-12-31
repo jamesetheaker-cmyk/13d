@@ -165,7 +165,7 @@ def main():
         boot = [wmean(rng.choice(hi, len(hi))) - wmean(rng.choice(lo, len(lo))) for _ in range(2000)] if len(hi) > 10 and len(lo) > 10 else [np.nan]
         held_good = [c for c in sel["clean_good"] if T.set_index("criterion").loc[c, f"{o}_te_lift"] > 0]
         held_bad = [c for c in sel["clean_bad"] if T.set_index("criterion").loc[c, f"{o}_te_lift"] < 0]
-        L += ["", f"## {label.capitalize()}: clean test", "",
+        L += ["", f"## {(label[0].upper() + label[1:])}: clean test", "",
               f"Chosen on {ev[train]['year'].min()}–{TRAIN_END} alone (lift of {clean_thr * 100:g}+ points on {MIN_N}+ events).", "",
               "For: " + ("; ".join(f"{c}{' ✓' if c in held_good else ' ✗'}" for c in sel["clean_good"]) or "none"), "",
               "Against: " + ("; ".join(f"{c}{' ✓' if c in held_bad else ' ✗'}" for c in sel["clean_bad"]) or "none"), "",
@@ -178,7 +178,7 @@ def main():
             L.append(f"| {b_} | {st['n']} | {pct(st['mean'])} | {pct(st['hit']).replace('+', '')} |")
         charts[h] = (label, rows_)
         L += ["", f"Score 2+ minus score 0 or less: {pct(np.nanmean(boot))} (95% interval {pct(np.nanpercentile(boot, 2.5))} to {pct(np.nanpercentile(boot, 97.5))})."]
-        L += ["", f"## {label.capitalize()}: criteria for live use", "",
+        L += ["", f"## {(label[0].upper() + label[1:])}: criteria for live use", "",
               f"Lift of {live_thr * 100:g}+ points the same way in both the earlier and the later years.", "",
               "For: " + ("; ".join(sel["good"]) or "none"), "", "Against: " + ("; ".join(sel["bad"]) or "none"), "",
               "Checked on all years, so this table is in-sample (an upper bound). The watcher logs every live score to test it from here.", "",
@@ -225,7 +225,7 @@ def chart(charts):
         for i, r in enumerate(rows):
             ax.text(i, vals[i], f"n={r[1]}", ha="center", va="bottom" if vals[i] >= 0 else "top", fontsize=7, color="#555")
         ax.axhline(0, color="#8d99ae", lw=0.8)
-        ax.set_title(label.capitalize(), loc="left", color="#14213d", fontweight="bold")
+        ax.set_title((label[0].upper() + label[1:]), loc="left", color="#14213d", fontweight="bold")
         ax.set_xlabel(f"Score at filing (criteria chosen on 2015–{TRAIN_END})")
         ax.set_ylabel("Return (%)")
     fig.suptitle(f"Out of sample, {TRAIN_END + 1}–2025: does the score sort the winners?", x=0.01, ha="left", color="#14213d", fontweight="bold")
