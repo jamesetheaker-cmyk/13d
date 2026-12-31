@@ -1,10 +1,10 @@
 {
  "train_end": 2020,
  "thresholds": {
-  "run_up_low": -0.03693002612584907,
-  "run_up_high": 0.07237087320502027,
+  "run_up_low": -0.03693002612584908,
+  "run_up_high": 0.0723708732050203,
   "prior_low": -0.31747028335385774,
-  "prior_high": -0.002432505503010561
+  "prior_high": -0.002432505503010579
  },
  "horizons": {
   "trade": {
@@ -99,7 +99,8 @@
    "label": "one year vs IWM",
    "clean_good": [
     "Filer: other fund",
-    "Purpose: board seats or proxy fight"
+    "Purpose: board seats or proxy fight",
+    "Size: under $100m"
    ],
    "clean_bad": [
     "Filer: listed activist",
@@ -135,19 +136,19 @@
      "hit": 0.315
     },
     "0": {
-     "n": 783,
-     "mean": -0.1376,
-     "hit": 0.328
+     "n": 782,
+     "mean": -0.1374,
+     "hit": 0.329
     },
     "1": {
-     "n": 1292,
-     "mean": -0.0492,
-     "hit": 0.385
+     "n": 1293,
+     "mean": -0.0493,
+     "hit": 0.384
     },
     "2": {
-     "n": 176,
-     "mean": -0.1173,
-     "hit": 0.352
+     "n": 177,
+     "mean": -0.1181,
+     "hit": 0.35
     }
    }
   }
