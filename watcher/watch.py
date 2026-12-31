@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Flags new Schedule 13D filings on SEC EDGAR and sends them to Telegram.
+"""Scores new Schedule 13D filings on SEC EDGAR and sends the interesting ones to Telegram.
 
-Run:  python3 watch.py          (Python 3.9+, no installs)
+Each new filing is read (stake, stated purpose, filer, funding), priced (size, run-up, distance
+from the 52-week high) and scored against the criteria the price study found to matter
+(../study/results/criteria.json). Only filings at or above min_score are sent, with the story:
+which criteria it meets, which count against it, and how filings with that score have done.
+
+Run:  python3 watch.py          (Python 3.9+; prices need: pip install yfinance)
 Env:  SEC_USER_AGENT   "Your Name your@email.com"  (the SEC requires a contact)
       TELEGRAM_TOKEN, TELEGRAM_CHAT_ID             (optional: without them it only prints)
 """
@@ -10,7 +15,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "study"))
+import filing_text, scoring  # noqa: E402  (shared with the study, so live and history judge alike)
+
 CFG = json.loads((HERE / "config.json").read_text())
+CRIT_FILE = Path(os.environ.get("CRITERIA_FILE", HERE.parent / "study" / "results" / "criteria.json"))
+CRIT = json.loads(CRIT_FILE.read_text()) if CRIT_FILE.exists() else None
 DATA = Path(os.environ.get("DATA_DIR", HERE))
 STATE = DATA / "state" / "seen.json"
 LOG = DATA / "filings.csv"
@@ -58,23 +68,58 @@ def parse_feed(xml):
 
 
 def details(f):
-    """Best effort: percent of class and stated purpose from the XML primary document."""
+    """What the filing says: stake, purpose, funding, reporting persons. Best effort."""
     try:
         folder = f["link"].rsplit("/", 1)[0]
         idx = get(folder + "/index.json", "json")
         names = [i["name"] for i in idx["directory"]["item"]]
-        doc = next((n for n in names if n.lower() == "primary_doc.xml"), None) or next((n for n in names if n.lower().endswith(".xml")), None)
+        doc = next((n for n in names if n.lower() == "primary_doc.xml"), None) or next((n for n in names if n.lower().endswith(".txt")), None) \
+            or next((n for n in names if n.lower().endswith((".htm", ".html")) and "index" not in n.lower()), None)
         if not doc:
             return
-        x = get(folder + "/" + doc)
-        pcts = [float(p) for p in re.findall(r"<(?:\w+:)?percentOfClass[^>]*>\s*([\d.]+)\s*<", x)]
-        if pcts:
-            f["pct"] = max(pcts)
-        m = re.search(r"<(?:\w+:)?(?:transactionPurpose|purposeOfTransaction)[^>]*>(.*?)</", x, re.S)
-        if m:
-            f["purpose"] = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()[:400]
+        r = filing_text.read(get(folder + "/" + doc), ";".join(f["filers"]))
+        if r["pct_class"]:
+            f["pct"] = r["pct_class"]
+        f.update(purpose=r["purpose"][:400], intent=r["intent"], funds=r["funds"], persons=r["persons"],
+                 filer_type=r["filer_type"], has_letter=r["has_letter"])
     except Exception as e:  # never let one filing stop the run
         f["detail_error"] = str(e)
+
+
+def market(f):
+    """Size and price action at the filing: market value, 20-day run-up and prior year vs IWM, distance from the high."""
+    if FIX or not f.get("ticker"):
+        return
+    try:
+        import yfinance as yf
+        px = yf.download([f["ticker"], "IWM"], period="400d", auto_adjust=True, progress=False)["Close"].dropna()
+        s, b = px[f["ticker"]], px["IWM"]
+        if len(s) < 60:
+            return
+        f["price"] = float(s.iloc[-1])
+        f["below_52w_high"] = float(s.iloc[-1] / s.iloc[-250:].max() - 1)
+        f["run_up"] = float((s.iloc[-1] / s.iloc[-21] - 1) - (b.iloc[-1] / b.iloc[-21] - 1))
+        if len(s) > 250:
+            f["prior_year"] = float((s.iloc[-21] / s.iloc[-250] - 1) - (b.iloc[-21] / b.iloc[-250] - 1))
+        sh = get(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{f['subject_cik']}/dei/EntityCommonStockSharesOutstanding.json", "json")
+        pts = sorted((x["end"], x["val"]) for u in sh.get("units", {}).values() for x in u if x.get("val"))
+        if pts:
+            f["mcap"] = f["price"] * float(pts[-1][1])
+    except Exception as e:
+        f["market_error"] = str(e)
+
+
+def rate(f):
+    """Score the filing against the study's criteria."""
+    if not CRIT or "thresholds" not in CRIT:
+        f["score"], f["pro"], f["con"] = None, [], []
+        return
+    lead = (f["filers"][0] if f["filers"] else "").upper().strip()
+    facts = {"is_activist": bool(f.get("activist")), "filer_type": f.get("filer_type"), "filer_record": CRIT.get("filer_records", {}).get(lead),
+             "intent": f.get("intent"), "has_letter": f.get("has_letter"), "pct_class": f.get("pct"), "persons": f.get("persons"),
+             "funds": f.get("funds"), "mcap": f.get("mcap"), "run_up": f.get("run_up"), "prior_year": f.get("prior_year"),
+             "below_52w_high": f.get("below_52w_high")}
+    f["score"], f["pro"], f["con"] = scoring.score(facts, CRIT)
 
 
 def tickers():
@@ -93,9 +138,15 @@ def classify(f, tick):
     f["watched"] = f["ticker"].upper() in {t.upper() for t in CFG.get("watch_tickers", [])}
     if f["amendment"] and not CFG.get("include_amendments", True):
         return False
-    if CFG.get("only_flagged") and not (f["activist"] or f["watched"]):
-        return False
     return True
+
+
+def worth_sending(f):
+    if f["watched"]:
+        return True
+    if f.get("score") is None:  # no criteria yet: fall back to activists only, or everything
+        return bool(f["activist"]) or not CFG.get("only_flagged")
+    return f["score"] >= CFG.get("min_score", 2)
 
 
 def when(iso):
@@ -107,16 +158,47 @@ def when(iso):
         return iso
 
 
+INTENT_WORDS = {"control": "wants to buy the company", "board": "wants board seats", "sale": "is pushing for a sale or break-up",
+                "engage": "says the shares are undervalued and wants changes", "passive": "says it's an investment only", "unknown": ""}
+
+
+def money(x):
+    return f"${x / 1e9:.1f}bn" if x >= 1e9 else f"${x / 1e6:.0f}m"
+
+
 def message(f):
     kind = "13D/A amendment" if f["amendment"] else "NEW 13D"
-    tags = [t for t in (f"ACTIVIST: {f['activist']}" if f["activist"] else "", "ON YOUR WATCHLIST" if f["watched"] else "") if t]
-    who = ", ".join(f["filers"][:3]) or "Unknown filer"
-    lines = [f"<b>{kind}</b>" + (" · " + " · ".join(tags) if tags else ""),
-             f"{html.escape(who)} → <b>{html.escape(f['subject'])}</b>" + (f" ({f['ticker']})" if f["ticker"] else ""),
-             (f"{f['pct']:g}% of class · " if "pct" in f else "") + f"filed {when(f['filed'])}"]
+    who = ", ".join(f["filers"][:2]) or "Unknown filer"
+    head = f"<b>{kind}</b>" + (f" · SCORE {f['score']:+d}" if f.get("score") is not None else "") + (" · ON YOUR WATCHLIST" if f["watched"] else "")
+    lines = [head, f"<b>{html.escape(f['subject'])}</b>" + (f" ({f['ticker']})" if f["ticker"] else "")]
+    # The story in one line: who, how much, what they want, and where the stock is.
+    story = html.escape(who) + (f" ({html.escape(f['activist'])})" if f["activist"] and f["activist"].lower() not in who.lower() else "")
+    if "pct" in f:
+        story += f" owns {f['pct']:g}%"
+    if INTENT_WORDS.get(f.get("intent") or ""):
+        story += " and " + INTENT_WORDS[f["intent"]]
+    bits = []
+    if f.get("mcap"):
+        bits.append(f"worth {money(f['mcap'])}")
+    if f.get("below_52w_high") is not None:
+        bits.append(f"{abs(f['below_52w_high']):.0%} below its 52-week high" if f["below_52w_high"] < -0.02 else "at its 52-week high")
+    if f.get("run_up") is not None:
+        bits.append(f"{f['run_up']:+.0%} vs small caps in the last 20 days")
+    lines.append(story + "." + (" Stock " + ", ".join(bits) + "." if bits else ""))
+    if f.get("pro"):
+        lines.append("<b>For:</b> " + "; ".join(html.escape(c) for c in f["pro"]))
+    if f.get("con"):
+        lines.append("<b>Against:</b> " + "; ".join(html.escape(c) for c in f["con"]))
+    sc = f.get("score")
+    if sc is not None:
+        key = str(min(sc, 5)) if sc > 0 else str(max(sc, -2))
+        br = (CRIT or {}).get("base_rates", {}).get(key)
+        if br and br.get("n") and br.get("one_year_vs_iwm") is not None:
+            lines.append(f"<b>History:</b> {br['n']} past filings scoring {'≥' + key if sc > 0 else key}: "
+                         f"{br['one_year_vs_iwm']:+.0%} vs Russell 2000 over a year; {br['hit']:.0%} beat it.")
     if f.get("purpose"):
-        lines.append("Purpose: " + html.escape(f["purpose"][:280]))
-    lines.append(f["link"])
+        lines.append("<i>Item 4:</i> " + html.escape(f["purpose"][:240]) + ("…" if len(f["purpose"]) > 240 else ""))
+    lines.append(f"Filed {when(f['filed'])} · {f['link']}")
     return "\n".join(lines)
 
 
@@ -152,17 +234,22 @@ def main():
     with LOG.open("a", newline="") as fh:
         w = csv.writer(fh)
         if write_header:
-            w.writerow(["filed", "form", "filers", "subject", "ticker", "pct", "activist", "watched", "link"])
+            w.writerow(["filed", "form", "filers", "subject", "ticker", "pct", "activist", "watched", "link", "intent", "score", "for", "against", "sent"])
         for f in new:
             seen.add(f["acc"])
             if not classify(f, tick):
                 continue
             details(f)
+            market(f)
+            rate(f)
+            send = worth_sending(f)
             msg = message(f)
-            print(re.sub(r"<[^>]+>", "", msg), end="\n\n")
-            telegram(msg)
-            w.writerow([f["filed"], f["form"], "; ".join(f["filers"]), f["subject"], f["ticker"], f.get("pct", ""), f["activist"], f["watched"], f["link"]])
-            flagged += 1
+            print(("SEND " if send else "skip ") + re.sub(r"<[^>]+>", "", msg), end="\n\n")
+            if send:
+                telegram(msg)
+                flagged += 1
+            w.writerow([f["filed"], f["form"], "; ".join(f["filers"]), f["subject"], f["ticker"], f.get("pct", ""), f["activist"], f["watched"], f["link"],
+                        f.get("intent", ""), f.get("score", ""), "; ".join(f.get("pro", [])), "; ".join(f.get("con", [])), send])
     STATE.write_text(json.dumps(sorted(seen)[-5000:]))
     print(f"checked {len(filings)} filings in feed · {len(new)} new · {flagged} flagged")
 

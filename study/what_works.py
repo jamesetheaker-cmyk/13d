@@ -15,6 +15,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scoring import TESTS  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("DATA_DIR", HERE / "data"))
 RES = Path(os.environ.get("RESULTS_DIR", HERE / "results"))
@@ -69,50 +73,26 @@ def load():
     return ev
 
 
-def buckets(ev):
+def facts(r):
+    return {"is_activist": bool(r["is_activist"]), "filer_type": r.get("filer_type"), "filer_record": r.get("filer_record"),
+            "intent": r.get("intent"), "has_letter": r.get("has_letter"), "pct_class": r.get("pct_class"), "persons": r.get("persons"),
+            "funds": r.get("funds"), "mcap": r.get("mcap"), "run_up": r.get("car_run_up"), "prior_year": r.get("prior_year_vs_iwm"),
+            "below_52w_high": r.get("below_52w_high")}
+
+
+def buckets(ev, th):
     """Every criterion that can be judged on the day of the filing. name -> boolean mask."""
-    q = ev["car_run_up"]
-    rl, rh = q.quantile([1 / 3, 2 / 3])
-    py = ev["prior_year_vs_iwm"]
-    pl, ph = py.quantile([1 / 3, 2 / 3])
-    B = {
-        "Filer: listed activist": ev["is_activist"],
-        "Filer: other fund": (~ev["is_activist"]) & (ev["filer_type"] == "fund"),
-        "Filer: individual": ev["filer_type"] == "individual",
-        "Filer: company": ev["filer_type"] == "company",
-        "Filer: good record (earlier targets beat IWM)": ev["filer_record"] > 0,
-        "Filer: poor record": ev["filer_record"] <= 0,
-        "Purpose: bid for control": ev["intent"] == "control",
-        "Purpose: board seats or proxy fight": ev["intent"] == "board",
-        "Purpose: push for a sale or break-up": ev["intent"] == "sale",
-        "Purpose: engage on value": ev["intent"] == "engage",
-        "Purpose: passive / investment only": ev["intent"] == "passive",
-        "Letter to the board attached": ev["has_letter"].astype(str) == "True",
-        "Stake under 7%": ev["pct_class"] < 7,
-        "Stake 7–10%": ev["pct_class"].between(7, 10, inclusive="left"),
-        "Stake 10–20%": ev["pct_class"].between(10, 20, inclusive="left"),
-        "Stake 20% or more": ev["pct_class"] >= 20,
-        "Group of 3+ reporting persons": ev["persons"] >= 3,
-        "Funded with working capital (fund money)": ev["funds"].isin(["WC", "AF"]),
-        "Funded with personal funds": ev["funds"] == "PF",
-        "Size: under $100m": ev["mcap"] < 1e8,
-        "Size: $100m–$500m": ev["mcap"].between(1e8, 5e8, inclusive="left"),
-        "Size: $500m–$2bn": ev["mcap"].between(5e8, 2e9, inclusive="left"),
-        "Size: over $2bn": ev["mcap"] >= 2e9,
-        "Run-up before filing: low third": q <= rl,
-        "Run-up before filing: high third": q >= rh,
-        "Prior year: worst third vs IWM": py <= pl,
-        "Prior year: best third vs IWM": py >= ph,
-        "Price 30%+ below 52-week high": ev["below_52w_high"] <= -0.3,
-        "Price within 10% of 52-week high": ev["below_52w_high"] >= -0.1,
-    }
-    return {k: v.fillna(False).astype(bool) for k, v in B.items()}
+    F = [facts(r) for _, r in ev.iterrows()]
+    return {name: pd.Series([bool(t(f, th)) for f in F], index=ev.index) for name, t in TESTS.items()}
 
 
 def main():
     ev = load()
-    B = buckets(ev)
     train, test = ev["year"] <= TRAIN_END, ev["year"] > TRAIN_END
+    # Thirds are set on the earlier years only, so the later years are a clean test.
+    th = {"run_up_low": float(ev.loc[train, "car_run_up"].quantile(1 / 3)), "run_up_high": float(ev.loc[train, "car_run_up"].quantile(2 / 3)),
+          "prior_low": float(ev.loc[train, "prior_year_vs_iwm"].quantile(1 / 3)), "prior_high": float(ev.loc[train, "prior_year_vs_iwm"].quantile(2 / 3))}
+    B = buckets(ev, th)
     base = {(o, s): wmean(ev.loc[m, o]) for o in ["car_inv20", "car_inv250"] for s, m in [("tr", train), ("te", test)]}
 
     rows = []
@@ -129,7 +109,7 @@ def main():
     # Choose on the earlier years only: a one-year lift of 3+ points on 40+ events (or a drag of 3+ points).
     good = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] >= 0.03)]
     bad = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] <= -0.03)]
-    crit = {"good": good["criterion"].tolist(), "bad": bad["criterion"].tolist(), "train_end": TRAIN_END}
+    crit = {"good": good["criterion"].tolist(), "bad": bad["criterion"].tolist(), "train_end": TRAIN_END, "thresholds": th}
     score = sum(B[c].astype(int) for c in crit["good"]) - sum(B[c].astype(int) for c in crit["bad"]) if (crit["good"] or crit["bad"]) else pd.Series(0, index=ev.index)
     ev["score"] = score
     ev["score_band"] = pd.cut(ev["score"], [-99, -1, 0, 1, 2, 99], labels=["−1 or less", "0", "1", "2", "3+"])
@@ -146,6 +126,17 @@ def main():
     held = T[T["criterion"].isin(crit["good"]) & (T["car_inv250_te_lift"] > 0)]["criterion"].tolist() + \
            T[T["criterion"].isin(crit["bad"]) & (T["car_inv250_te_lift"] < 0)]["criterion"].tolist()
     crit["held_out_of_sample"] = held
+    # What history says about each score, for the watcher's alerts (all years, so the base rates use everything).
+    crit["base_rates"] = {}
+    for k in range(-2, 6):
+        d = ev[ev["score"] >= k] if k > 0 else ev[ev["score"] == k]
+        st = summary(d["car_inv250"])
+        crit["base_rates"][str(k)] = {"n": int(st["n"]), "one_year_vs_iwm": None if not np.isfinite(st["mean"]) else round(float(st["mean"]), 4),
+                                      "hit": None if not np.isfinite(st["hit"]) else round(float(st["hit"]), 3),
+                                      "twenty_days": None if not np.isfinite(wmean(d["car_inv20"])) else round(float(wmean(d["car_inv20"])), 4)}
+    # Each filer's record, for the live watcher: mean one-year result of their targets.
+    rec = ev.dropna(subset=["car_inv250"]).groupby("lead_filer")["car_inv250"].agg(["mean", "count"])
+    crit["filer_records"] = {k: round(float(v["mean"]), 4) for k, v in rec[rec["count"] >= 2].iterrows()}
     (RES / "criteria.json").write_text(json.dumps(crit, indent=1, ensure_ascii=False))
     ev.to_csv(RES / "events_scored.csv", index=False)
 

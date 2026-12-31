@@ -1,0 +1,5 @@
+{"good": ["Filer: listed activist", "Purpose: engage on value"], "bad": ["Filer: individual"], "train_end": 2020,
+ "thresholds": {"run_up_low": -0.04, "run_up_high": 0.07, "prior_low": -0.16, "prior_high": 0.18},
+ "base_rates": {"0": {"n": 1500, "one_year_vs_iwm": -0.05, "hit": 0.41, "twenty_days": 0.01},
+                "2": {"n": 160, "one_year_vs_iwm": 0.09, "hit": 0.55, "twenty_days": 0.02}},
+ "filer_records": {}}
