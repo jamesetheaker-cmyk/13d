@@ -81,7 +81,7 @@ Checked on all years, so this table is in-sample (an upper bound). The watcher l
 | 2 | 176 | +4.7% | 205 | +3.1% | 54.6% |
 | 3+ | 156 | +10.5% | 211 | +8.8% | 64.9% |
 
-## One year vs iwm: clean test
+## One year vs IWM: clean test
 
 Chosen on 2015–2020 alone (lift of 3+ points on 40+ events).
 
@@ -102,7 +102,7 @@ Against: Filer: listed activist ✗; Filer: individual ✓; Filer: poor record �
 
 Score 2+ minus score 0 or less: -2.9% (95% interval -12.8% to +7.6%).
 
-## One year vs iwm: criteria for live use
+## One year vs IWM: criteria for live use
 
 Lift of 3+ points the same way in both the earlier and the later years.
 
