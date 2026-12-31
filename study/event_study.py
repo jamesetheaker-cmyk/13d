@@ -348,7 +348,7 @@ def charts(out, paths):
           ("Other filers", out.loc[~out["is_activist"], "accession"], BLUE)], "car_activist.png", "Activists against other 13D filers")
     plot([("Before Feb/05/2024 (10 days to file)", out.loc[out["period"].str.startswith("before"), "accession"], GREY),
           ("After (5 business days)", out.loc[out["period"].str.startswith("after"), "accession"], RED)], "car_rule.png",
-         "Did the shorter deadline shrink the pre-filing run-up?")
+         "Since the 2024 rule, the move after the filing fades")
 
 
 if __name__ == "__main__":
