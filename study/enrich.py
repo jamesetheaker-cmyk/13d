@@ -53,10 +53,10 @@ def submission_url(index_url):
     return re.sub(r"-index\.html?$", ".txt", index_url)
 
 
-def shares_history(cik):
-    """Shares outstanding as reported on each filing's cover (dei:EntityCommonStockSharesOutstanding)."""
+def concept_history(cik, concept):
+    """Values a company reported for one cover-page concept, e.g. dei:EntityPublicFloat (in dollars)."""
     try:
-        j = json.loads(fetch(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/dei/EntityCommonStockSharesOutstanding.json"))
+        j = json.loads(fetch(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/dei/{concept}.json"))
     except Exception:
         return []
     pts = []
@@ -97,16 +97,18 @@ def main():
                 print(f"read {n} filings")
     print(f"features: {n} new filings read ({failed} failed) -> {out}")
 
-    sp = DATA / "shares.json"
-    shares = json.loads(sp.read_text()) if sp.exists() else {}
-    ciks = sorted({e["subject_cik"].zfill(10) for e in ev if e.get("subject_cik")} - set(shares))
+    # Size from the public float the company itself reports in dollars (10-K cover). Multiplying an old
+    # share count by today's split-adjusted price overstates firms that later did reverse splits.
+    fp = DATA / "float.json"
+    flt = json.loads(fp.read_text()) if fp.exists() else {}
+    ciks = sorted({e["subject_cik"].zfill(10) for e in ev if e.get("subject_cik")} - set(flt))
     for i, c in enumerate(ciks):
-        shares[c] = shares_history(c)
+        flt[c] = concept_history(c, "EntityPublicFloat")
         if i % 200 == 199:
-            sp.write_text(json.dumps(shares))
-            print(f"share counts: {i + 1}/{len(ciks)}")
-    sp.write_text(json.dumps(shares))
-    print(f"share counts for {len(shares)} companies -> {sp}")
+            fp.write_text(json.dumps(flt))
+            print(f"public float: {i + 1}/{len(ciks)}")
+    fp.write_text(json.dumps(flt))
+    print(f"public float for {len(flt)} companies -> {fp}")
 
 
 if __name__ == "__main__":

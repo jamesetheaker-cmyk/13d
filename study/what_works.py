@@ -53,14 +53,15 @@ def load():
     ev = ev.merge(ft, on="accession", how="left")
     ev["pct_class"] = pd.to_numeric(ev["pct_class"], errors="coerce")
     ev["persons"] = pd.to_numeric(ev["persons"], errors="coerce")
-    shares = json.loads((DATA / "shares.json").read_text()) if (DATA / "shares.json").exists() else {}
+    flt = json.loads((DATA / "float.json").read_text()) if (DATA / "float.json").exists() else {}
 
-    def mcap(r):
-        pts = shares.get(str(r["subject_cik"]).zfill(10)) or []
+    def size(r):
+        # Public float in dollars, as last reported before the filing (within two years).
+        pts = flt.get(str(r["subject_cik"]).zfill(10)) or []
         d = r["filed"].strftime("%Y-%m-%d")
         before = [v for end, v in pts if end <= d and (r["filed"] - pd.Timestamp(end)).days <= 730]
-        return r["price_before"] * before[-1] if before and np.isfinite(r["price_before"]) else np.nan
-    ev["mcap"] = ev.apply(mcap, axis=1)
+        return before[-1] if before else np.nan
+    ev["mcap"] = ev.apply(size, axis=1)
 
     # The filer's record: how their earlier targets did over a year (only targets a year old or more).
     ev["lead_filer"] = ev["filer_names"].fillna("").str.split(";").str[0].str.upper().str.strip()
@@ -107,11 +108,18 @@ def main():
     T = pd.DataFrame(rows)
 
     # Choose on the earlier years only: a one-year lift of 3+ points on 40+ events (or a drag of 3+ points).
-    good = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] >= 0.03)]
-    bad = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] <= -0.03)]
-    crit = {"good": good["criterion"].tolist(), "bad": bad["criterion"].tolist(), "train_end": TRAIN_END, "thresholds": th}
-    score = sum(B[c].astype(int) for c in crit["good"]) - sum(B[c].astype(int) for c in crit["bad"]) if (crit["good"] or crit["bad"]) else pd.Series(0, index=ev.index)
-    ev["score"] = score
+    ok_n = (T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_te_n"] >= MIN_N)
+    # 1. Clean test: chosen on the earlier years alone (lift of 3+ points), judged on the later years.
+    clean_good = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] >= 0.03)]["criterion"].tolist()
+    clean_bad = T[(T["car_inv250_tr_n"] >= MIN_N) & (T["car_inv250_tr_lift"] <= -0.03)]["criterion"].tolist()
+    # 2. For live use: criteria that pointed the same way, by 3+ points, in both halves. These have no
+    #    untouched test left, so the watcher logs every score to test them going forward.
+    good = T[ok_n & (T["car_inv250_tr_lift"] >= 0.03) & (T["car_inv250_te_lift"] >= 0.03)]["criterion"].tolist()
+    bad = T[ok_n & (T["car_inv250_tr_lift"] <= -0.03) & (T["car_inv250_te_lift"] <= -0.03)]["criterion"].tolist()
+    crit = {"good": good, "bad": bad, "clean_good": clean_good, "clean_bad": clean_bad, "train_end": TRAIN_END, "thresholds": th}
+    pts = lambda g, b: (sum(B[c].astype(int) for c in g) if g else 0) - (sum(B[c].astype(int) for c in b) if b else 0)
+    ev["score"] = pd.Series(pts(clean_good, clean_bad), index=ev.index) if (clean_good or clean_bad) else 0
+    ev["live_score"] = pd.Series(pts(good, bad), index=ev.index) if (good or bad) else 0
     ev["score_band"] = pd.cut(ev["score"], [-99, -1, 0, 1, 2, 99], labels=["−1 or less", "0", "1", "2", "3+"])
 
     # Did the score, built on the earlier years, sort the later years?
@@ -123,13 +131,13 @@ def main():
     rest = ev[test & (ev["score"] < 2)]["car_inv250"].dropna()
     boot = [rng.choice(top, len(top)).mean() - rng.choice(rest, len(rest)).mean() for _ in range(3000)] if len(top) > 5 and len(rest) > 5 else [np.nan]
 
-    held = T[T["criterion"].isin(crit["good"]) & (T["car_inv250_te_lift"] > 0)]["criterion"].tolist() + \
-           T[T["criterion"].isin(crit["bad"]) & (T["car_inv250_te_lift"] < 0)]["criterion"].tolist()
+    held = T[T["criterion"].isin(clean_good) & (T["car_inv250_te_lift"] > 0)]["criterion"].tolist() + \
+           T[T["criterion"].isin(clean_bad) & (T["car_inv250_te_lift"] < 0)]["criterion"].tolist()
     crit["held_out_of_sample"] = held
     # What history says about each score, for the watcher's alerts (all years, so the base rates use everything).
     crit["base_rates"] = {}
     for k in range(-2, 6):
-        d = ev[ev["score"] >= k] if k > 0 else ev[ev["score"] == k]
+        d = ev[ev["live_score"] >= k] if k > 0 else ev[ev["live_score"] == k]
         st = summary(d["car_inv250"])
         crit["base_rates"][str(k)] = {"n": int(st["n"]), "one_year_vs_iwm": None if not np.isfinite(st["mean"]) else round(float(st["mean"]), 4),
                                       "hit": None if not np.isfinite(st["hit"]) else round(float(st["hit"]), 3),
@@ -154,21 +162,30 @@ def main():
          "",
          "## Every criterion, earlier vs later years",
          "",
-         "| Criterion | N earlier | 1y earlier | N later | 1y later | 1y hit later | 20d earlier | 20d later |",
+         "| Criterion | N earlier | 1y earlier (vs all) | N later | 1y later (vs all) | 1y hit later | 20d earlier | 20d later |",
          "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for _, r in T.sort_values("car_inv250_tr_lift", ascending=False).iterrows():
-        mark = " ✓" if r["criterion"] in held else (" ✗" if r["criterion"] in crit["good"] + crit["bad"] else "")
-        L.append(f"| {r['criterion']}{mark} | {int(r['car_inv250_tr_n'])} | {pct(r['car_inv250_tr'])} | {int(r['car_inv250_te_n'])} | "
-                 f"{pct(r['car_inv250_te'])} | {pct(r['car_inv250_te_hit']).replace('+', '')} | {pct(r['car_inv20_tr'])} | {pct(r['car_inv20_te'])} |")
+        mark = " ✓" if r["criterion"] in held else (" ✗" if r["criterion"] in clean_good + clean_bad else "")
+        L.append(f"| {r['criterion']}{mark} | {int(r['car_inv250_tr_n'])} | {pct(r['car_inv250_tr'])} ({pct(r['car_inv250_tr_lift'])}) | {int(r['car_inv250_te_n'])} | "
+                 f"{pct(r['car_inv250_te'])} ({pct(r['car_inv250_te_lift'])}) | {pct(r['car_inv250_te_hit']).replace('+', '')} | {pct(r['car_inv20_tr'])} | {pct(r['car_inv20_te'])} |")
     L += ["", "✓ chosen on the earlier years and held in the later years. ✗ chosen but did not hold.", "",
-          "## Chosen on the earlier years", "",
-          "Adds a point: " + ("; ".join(crit["good"]) or "none"), "",
-          "Takes a point away: " + ("; ".join(crit["bad"]) or "none"), "",
+          "## 1. Clean test: chosen on the earlier years only", "",
+          "Adds a point: " + ("; ".join(clean_good) or "none"), "",
+          "Takes a point away: " + ("; ".join(clean_bad) or "none"), "",
           "## The score on the later years (out of sample)", "",
           "| Score | N (20d) | 20 days | Hit | N (1y) | One year vs IWM | Hit |", "|---|---:|---:|---:|---:|---:|---:|"]
     for band, n1, m1, h1, n2, m2, h2 in S:
         L.append(f"| {band} | {n1} | {pct(m1)} | {pct(h1).replace('+', '')} | {n2} | {pct(m2)} | {pct(h2).replace('+', '')} |")
     L += ["", f"Score 2+ minus the rest, one year: {pct(np.nanmean(boot))} (95% interval {pct(np.nanpercentile(boot, 2.5))} to {pct(np.nanpercentile(boot, 97.5))})."]
+    L += ["", "## 2. For live use: criteria that held in both halves", "",
+          "Adds a point: " + ("; ".join(good) or "none"), "", "Takes a point away: " + ("; ".join(bad) or "none"), "",
+          "These were checked on all years, so the table below is in-sample: an upper bound. The watcher logs every live score to test it going forward.", "",
+          "| Live score | N earlier | 1y earlier | N later | 1y later | Hit later | 20d later |", "|---|---:|---:|---:|---:|---:|---:|"]
+    ev["live_band"] = pd.cut(ev["live_score"], [-99, -2, -1, 0, 1, 99], labels=["−2 or less", "−1", "0", "1", "2+"])
+    for band, d in ev.groupby("live_band", observed=True):
+        a, b = summary(d.loc[d["year"] <= TRAIN_END, "car_inv250"]), summary(d.loc[d["year"] > TRAIN_END, "car_inv250"])
+        c = summary(d.loc[d["year"] > TRAIN_END, "car_inv20"])
+        L.append(f"| {band} | {a['n']} | {pct(a['mean'])} | {b['n']} | {pct(b['mean'])} | {pct(b['hit']).replace('+', '')} | {pct(c['mean'])} |")
 
     # 2021: why was it the one bad year?
     y21 = ev[ev["year"] == 2021]
