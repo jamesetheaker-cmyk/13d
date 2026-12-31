@@ -2,7 +2,7 @@
 """Event study: how target share prices move around an original Schedule 13D.
 
 Reads data/filings_13d.csv (from pull_filings.py), maps each target to a ticker, loads daily
-prices, and measures abnormal returns against the S&P 500 (SPY) with a market model.
+prices, and measures abnormal returns as the stock's return minus the Russell 2000's (IWM).
 
 Run:  python3 event_study.py                  (prices from Yahoo via yfinance, free)
       PRICES=tiingo TIINGO_KEY=... python3 event_study.py
@@ -143,10 +143,13 @@ def abnormal_returns(stock, mkt, day, small):
     span = r["i"].iloc[max(0, idx + EST[0]): idx + DRIFT + 1]
     if (span > 3).any() or (span < -0.9).any():
         return "bad"
-    b, a = np.polyfit(est["m"], est["i"], 1)
+    # Abnormal return = the stock's return minus the Russell 2000's (IWM), day by day (market-adjusted).
+    # A market model fitted on the prior year would carry that year's alpha forward: for a stock that
+    # fell 40% it adds several points of "abnormal" return to any later 20-day window, and the reverse
+    # for last year's winners. Market-adjusted returns have no such tilt.
     lo, hi = idx + WIN[0], min(len(r) - 1, idx + DRIFT)
     seg = r.iloc[lo: hi + 1]
-    ar = seg["i"] - (a + b * seg["m"])
+    ar = seg["i"] - seg["s"]
     ar.index = range(WIN[0], WIN[0] + len(ar))
     # Buy-and-hold abnormal return for long windows: compounded, so it can't fall below -100%.
     # Long windows: buy-and-hold against the Russell 2000 (IWM). Compounding a fitted daily alpha
@@ -264,7 +267,7 @@ def main():
              f"({n_all - len(ev):,} had no current ticker; {n_bad:,} dropped for bad price data, a one-day move above +300% or below -90%; "
              f"{len(ev) - len(out) - n_bad:,} lacked price history or traded under ${CFG.get('min_price', 1):g}). "
              f"Filings {out['filed'].min():%b/%d/%Y} to {out['filed'].max():%b/%d/%Y}. Prices: {PRICES}. Benchmark: {BENCH}. "
-             f"Market model estimated on trading days {EST[0]} to {EST[1]}. Day 0 is the first trading day the market could react.",
+             f"Abnormal return: the stock's daily return minus the Russell 2000's (IWM). Day 0 is the first trading day the market could react.",
              "",
              "Trimmed mean: the average after capping the top and bottom 1% of results; t-stats and intervals use it. Closed-end funds (SIC 6726) are excluded. Days +21 to +250 and the one-year holding (+1 to +250) use a buy-and-hold (compounded) return minus the Russell 2000's (IWM) over the same days.",
              "",
@@ -333,7 +336,7 @@ def charts(out, paths):
         ax.set_ylabel("Cumulative abnormal return (%)")
         ax.set_title(title, loc="left", color=NAVY, fontweight="bold")
         ax.legend(frameon=False, loc="upper left")
-        fig.text(0.01, 0.01, "Source: SEC EDGAR Schedule 13D filings; daily prices; market model vs S&P 500 (SPY). Shaded: 95% interval.",
+        fig.text(0.01, 0.01, "Source: SEC EDGAR Schedule 13D filings; daily prices; returns minus the Russell 2000 (IWM). Shaded: 95% interval.",
                  fontsize=7, style="italic", color="#555")
         fig.tight_layout(rect=(0, 0.03, 1, 1))
         fig.savefig(RES / fname)

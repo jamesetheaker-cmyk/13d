@@ -6,7 +6,7 @@ time, picks criteria on the earlier years only, and tests them on the later year
 that survive go to results/criteria.json, which the live watcher uses to score new filings.
 
 Outcomes, for an investor who buys at the close of the first day the market could react:
-  20 days    abnormal return, days +1 to +20 (market model vs the S&P 500)
+  20 days    return minus the Russell 2000 (IWM), days +1 to +20
   one year   buy-and-hold return, days +1 to +250, minus the Russell 2000's (IWM)
 """
 import json, os
@@ -139,7 +139,7 @@ def main():
          f"Later years: {TRAIN_END + 1}–{ev['year'].max()} ({test.sum():,} events).",
          f"Features read from the filings for {ev['intent'].notna().sum():,} events; public float known for {ev['mcap'].notna().sum():,}.",
          "",
-         "Returns are for buying at the close of the first day the market could react. 20 days: abnormal return vs the S&P 500 (market model). "
+         "Returns are for buying at the close of the first day the market could react. 20 days: return minus the Russell 2000 (IWM), days +1 to +20. "
          "One year: buy-and-hold minus the Russell 2000 (IWM). Means are trimmed (top and bottom 1% capped). Hit: share above zero. "
          "Lift: the group's mean minus the mean of all events in the same years.",
          "",
